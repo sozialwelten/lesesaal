@@ -10,7 +10,8 @@ Zeilen mit # sind Kommentare. Gelesen wird der öffentliche RSS-Feed jedes Konto
 ohne Token, ohne Folgen. Konten mit #nobot in der Profilbeschreibung werden ausgelassen.
 Zuerst wird die Mastodon-Adresse instanz/@name.rss versucht. Klappt das nicht (etwa bei Friendica
 oder wenn die Domain der Adresse nicht der Server ist), sucht das Programm den Feed über WebFinger.
-Gefundene Feed-Adressen merkt es sich in DATEN/szene/feeds.json.
+Gefundene Feed-Adressen merkt es sich in DATEN/szene/feeds.json. Ist ein Feed nicht lesbar,
+etwa bei einem kurzen Netzausfall, versucht das Programm ihn nach NOCHMAL_SEKUNDEN noch einmal.
 
 Das Modell bekommt die neuen Beiträge nummeriert, bewertet jeden gegen das Interessenprofil und
 fasst die relevanten in ein bis zwei Sätzen zusammen. Übernommen wird ab Relevanz 3. Die Notiz
@@ -44,6 +45,7 @@ KENNUNG_PROGRAMM = "lesesaal/0.1"
 MIN_RELEVANZ = 3
 PRO_ANFRAGE = 20  # Beiträge je Anfrage; bei 30 und langen Beiträgen wird der Kontext von 8.192 Token knapp
 ZEICHEN_PRO_BEITRAG = 700
+NOCHMAL_SEKUNDEN = 60  # Pause vor dem zweiten Versuch bei nicht lesbaren Feeds
 ARTEN = ["Meldung", "Termin", "Veranstaltung", "Projekt", "Werkzeug", "Organisation", "Initiative", "Literatur"]
 PROFIL = ["Tech", "Theorie", "Finanzen", "Netzwerk und Andocken"]
 
@@ -299,22 +301,34 @@ def main():
     konten = lies_konten(notizen / "szene.txt")
     seit = datetime.now(timezone.utc) - timedelta(days=args.tage)
     neu, nobot, zustand = [], [], {}
-    for konto in konten:
-        try:
-            beitraege = lies_beitraege(konto, seit, feeds)
-        except Exception as fehler:  # noqa: BLE001
-            print(f"  FEHLER bei @{konto}: {fehler}")
-            zustand[konto] = "Feed nicht lesbar"
-            continue
-        if beitraege is None:
-            nobot.append(konto)
-            zustand[konto] = "ausgelassen, #nobot im Profil"
-            continue
-        zustand[konto] = "Feed lesbar"
-        bekannt = set(stand.get(konto, []))
-        frisch = [b for b in beitraege if b["id"] not in bekannt]
-        print(f"  @{konto}: {len(frisch)} neu")
-        neu += frisch
+    liste = konten
+    for durchgang in (1, 2):
+        nochmal = []
+        for konto in liste:
+            try:
+                beitraege = lies_beitraege(konto, seit, feeds)
+            except Exception as fehler:  # noqa: BLE001
+                if durchgang == 1:
+                    print(f"  @{konto}: nicht lesbar, später noch einmal")
+                    nochmal.append(konto)
+                else:
+                    print(f"  FEHLER bei @{konto}: {fehler}")
+                    zustand[konto] = "Feed nicht lesbar"
+                continue
+            if beitraege is None:
+                nobot.append(konto)
+                zustand[konto] = "ausgelassen, #nobot im Profil"
+                continue
+            zustand[konto] = "Feed lesbar"
+            bekannt = set(stand.get(konto, []))
+            frisch = [b for b in beitraege if b["id"] not in bekannt]
+            print(f"  @{konto}: {len(frisch)} neu" + (" (zweiter Versuch)" if durchgang == 2 else ""))
+            neu += frisch
+        if not nochmal or durchgang == 2:
+            break
+        print(f"  {len(nochmal)} Konten in {NOCHMAL_SEKUNDEN} s noch einmal", flush=True)
+        time.sleep(NOCHMAL_SEKUNDEN)
+        liste = nochmal
     for konto in nobot:
         print(f"  @{konto}: #nobot im Profil, ausgelassen")
     feeds_pfad.write_text(json.dumps(feeds, ensure_ascii=False, indent=1), encoding="utf-8")

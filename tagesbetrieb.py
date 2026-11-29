@@ -90,6 +90,8 @@ from mastodon_api import VORUEBERGEHEND, Voruebergehend, anfrage
 
 ABGEBROCHEN = 3
 STUFEN = ["gefunden", "geladen", "transkribiert", "ausgewertet", "veroeffentlicht"]
+FEEDS_NOCHMAL_SEKUNDEN = 60  # Pause vor dem zweiten Versuch, wenn ein Feed nicht lesbar war
+
 VORGABEN = {
     "rueckstand_wochen": 4,
     "archiv_bis": "17:00",
@@ -344,69 +346,91 @@ class Betrieb:
     # Schritte
 
     def finden(self):
+        """Feeds abfragen. Ein Feed, der nicht lesbar ist, wird nach FEEDS_NOCHMAL_SEKUNDEN noch
+        einmal versucht; erst wenn er dann auch scheitert, ist es ein Fehler im Bericht."""
         log("Feeds abfragen")
-        for quelle in self.konf["quelle"]:
-            if quelle.get("typ", "podcast") not in ("podcast", "youtube", "tiktok") or quelle.get("aktiv", True) is False:
-                continue
+        quellen = [q for q in self.konf["quelle"]
+                   if q.get("typ", "podcast") in ("podcast", "youtube", "tiktok") and q.get("aktiv", True) is not False]
+        nochmal = []
+        for quelle in quellen:
             try:
                 folgen = lies_feed(quelle)
             except (SystemExit, Exception) as fehler:  # noqa: BLE001
-                self.fehler.append(f"Feed {quelle['kennung']}: {fehler}")
-                log(f"  FEHLER bei {quelle['kennung']}: {fehler}")
+                log(f"  {quelle['kennung']} nicht lesbar ({fehler}), später noch einmal")
+                nochmal.append(quelle)
                 continue
-            ausschluss = [w.lower() for w in quelle.get("ohne_titel_mit", [])]
-            folgen = [f for f in folgen if not any(w in f["titel"].lower() for w in ausschluss)]
-            folgen.sort(key=lambda f: f["datum"], reverse=True)
-            bekannt = [f for f in self.stand.values() if f["quelle"] == quelle["kennung"]]
-            bekannte_dateien = {f["datei"] for f in bekannt}
-            if bekannt:
-                neueste = max(f["datum"] for f in bekannt)
-                kandidaten = [f for f in folgen if f["datum"] >= neueste and dateiname(f) not in bekannte_dateien]
-                anzahl = int(quelle.get("hoechstens_pro_lauf") or len(kandidaten))
-            else:
-                anzahl = 1
-                kandidaten = folgen[:1]
-            abgelehnt = []
-            if quelle.get("vorauswahl") and kandidaten:
-                schwelle = int(quelle.get("vorauswahl_ab", 3))
-                bewertet = sorted(self.vorauswahl(quelle, kandidaten), key=lambda e: -e[1])
-                behalten = [f for f, r in bewertet if r >= schwelle][:anzahl]
-                abgelehnt = [(f, r) for f, r in bewertet if f not in behalten]
-            else:
-                behalten = kandidaten[:anzahl]
-            auswahl = [(f, bool(bekannt) or nr == 0) for nr, f in enumerate(behalten)]
-            for folge, relevanz in abgelehnt:
-                datei = dateiname(folge)
-                schluessel = f"{quelle['kennung']}/{Path(datei).stem}"
-                if schluessel not in self.stand:
-                    self.stand[schluessel] = {
-                        "quelle": quelle["kennung"], "titel": folge["titel"], "datum": folge["datum"],
-                        "datei": datei, "neu": False, "gefunden": datetime.now().isoformat(timespec="seconds"),
-                        "stufe": "uebersprungen", "grund": f"Vorauswahl: Relevanz {relevanz}", "versuche": 0, "fehler": "",
-                    }
-                    self.heute["uebersprungen"] += 1
-            neu = 0
-            for folge, ist_neu in auswahl:
-                datei = dateiname(folge)
-                schluessel = f"{quelle['kennung']}/{Path(datei).stem}"
-                if schluessel in self.stand:
+            self.feed_eintragen(quelle, folgen)
+        if nochmal and not self.stopp():
+            log(f"  {len(nochmal)} Feeds in {FEEDS_NOCHMAL_SEKUNDEN} s noch einmal")
+            time.sleep(FEEDS_NOCHMAL_SEKUNDEN)
+            for quelle in nochmal:
+                try:
+                    folgen = lies_feed(quelle)
+                except (SystemExit, Exception) as fehler:  # noqa: BLE001
+                    self.fehler.append(f"Feed {quelle['kennung']}: {fehler}")
+                    log(f"  FEHLER bei {quelle['kennung']}: {fehler}")
                     continue
-                eintrag = {
+                log(f"  {quelle['kennung']}: beim zweiten Versuch gelesen")
+                self.feed_eintragen(quelle, folgen)
+        else:
+            for quelle in nochmal:
+                self.fehler.append(f"Feed {quelle['kennung']}: nicht lesbar")
+
+    def feed_eintragen(self, quelle, folgen):
+        """Neue Folgen eines gelesenen Feeds in den Stand eintragen, ältere für die Aufarbeitung."""
+        ausschluss = [w.lower() for w in quelle.get("ohne_titel_mit", [])]
+        folgen = [f for f in folgen if not any(w in f["titel"].lower() for w in ausschluss)]
+        folgen.sort(key=lambda f: f["datum"], reverse=True)
+        bekannt = [f for f in self.stand.values() if f["quelle"] == quelle["kennung"]]
+        bekannte_dateien = {f["datei"] for f in bekannt}
+        if bekannt:
+            neueste = max(f["datum"] for f in bekannt)
+            kandidaten = [f for f in folgen if f["datum"] >= neueste and dateiname(f) not in bekannte_dateien]
+            anzahl = int(quelle.get("hoechstens_pro_lauf") or len(kandidaten))
+        else:
+            anzahl = 1
+            kandidaten = folgen[:1]
+        abgelehnt = []
+        if quelle.get("vorauswahl") and kandidaten:
+            schwelle = int(quelle.get("vorauswahl_ab", 3))
+            bewertet = sorted(self.vorauswahl(quelle, kandidaten), key=lambda e: -e[1])
+            behalten = [f for f, r in bewertet if r >= schwelle][:anzahl]
+            abgelehnt = [(f, r) for f, r in bewertet if f not in behalten]
+        else:
+            behalten = kandidaten[:anzahl]
+        auswahl = [(f, bool(bekannt) or nr == 0) for nr, f in enumerate(behalten)]
+        for folge, relevanz in abgelehnt:
+            datei = dateiname(folge)
+            schluessel = f"{quelle['kennung']}/{Path(datei).stem}"
+            if schluessel not in self.stand:
+                self.stand[schluessel] = {
                     "quelle": quelle["kennung"], "titel": folge["titel"], "datum": folge["datum"],
-                    "datei": datei, "neu": ist_neu, "gefunden": datetime.now().isoformat(timespec="seconds"),
-                    "stufe": "gefunden", "versuche": 0, "fehler": "", "seite": folge.get("seite", ""),
+                    "datei": datei, "neu": False, "gefunden": datetime.now().isoformat(timespec="seconds"),
+                    "stufe": "uebersprungen", "grund": f"Vorauswahl: Relevanz {relevanz}", "versuche": 0, "fehler": "",
                 }
-                self.stand[schluessel] = eintrag
-                self.vorhandenes_uebernehmen(eintrag, folge, quelle)
-                neu += 1
-                self.heute["gefunden"] += 1
-            self.speichere()
-            log(f"  {quelle['name']}: {neu} neu eingetragen")
-            try:
-                self.archiv_finden(quelle, folgen)
-            except (SystemExit, Exception) as fehler:  # noqa: BLE001
-                self.fehler.append(f"Aufarbeitung {quelle['kennung']}: {fehler}")
-                log(f"  FEHLER bei der Aufarbeitung von {quelle['kennung']}: {fehler}")
+                self.heute["uebersprungen"] += 1
+        neu = 0
+        for folge, ist_neu in auswahl:
+            datei = dateiname(folge)
+            schluessel = f"{quelle['kennung']}/{Path(datei).stem}"
+            if schluessel in self.stand:
+                continue
+            eintrag = {
+                "quelle": quelle["kennung"], "titel": folge["titel"], "datum": folge["datum"],
+                "datei": datei, "neu": ist_neu, "gefunden": datetime.now().isoformat(timespec="seconds"),
+                "stufe": "gefunden", "versuche": 0, "fehler": "", "seite": folge.get("seite", ""),
+            }
+            self.stand[schluessel] = eintrag
+            self.vorhandenes_uebernehmen(eintrag, folge, quelle)
+            neu += 1
+            self.heute["gefunden"] += 1
+        self.speichere()
+        log(f"  {quelle['name']}: {neu} neu eingetragen")
+        try:
+            self.archiv_finden(quelle, folgen)
+        except (SystemExit, Exception) as fehler:  # noqa: BLE001
+            self.fehler.append(f"Aufarbeitung {quelle['kennung']}: {fehler}")
+            log(f"  FEHLER bei der Aufarbeitung von {quelle['kennung']}: {fehler}")
 
     def archiv_bereich(self, quelle):
         """("alles", None), ("folgen", n) oder ("wochen", n) nach config.toml."""

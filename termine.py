@@ -33,6 +33,9 @@ Ergebnis:
   NOTIZEN/inhalt/termine/index.md      Seite „Termine“, nach Tagen gegliedert, neue Termine markiert
   NOTIZEN/inhalt/termine/termine.ics   alle ausgewählten Termine als Kalender
   DATEN/termine/bald.json              Termine der nächsten 48 Stunden für die Direktnachricht
+Ist eine Quelle nicht lesbar, etwa bei einem kurzen Netzausfall, folgt nach NOCHMAL_SEKUNDEN ein
+zweiter Versuch. Erst wenn auch der scheitert, steht „FEHLER bei …“ in der Ausgabe.
+
 Letzte Zeile der Ausgabe: der Pfad der Seite, wenn sich etwas geändert hat, sonst „unverändert“.
 """
 
@@ -45,6 +48,7 @@ import tomllib
 import urllib.request
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from time import sleep
 from zoneinfo import ZoneInfo
 
 import feedparser
@@ -61,6 +65,7 @@ AUSSCHLUSS = re.compile(r"\binternal\b|\bintern\b|members only|nur für mitglied
 MONATE = ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september",
           "oktober", "november", "dezember"]
 FREI_MINDESTENS = 60
+NOCHMAL_SEKUNDEN = 60  # Pause vor dem zweiten Versuch bei nicht lesbaren Quellen
 KURZTAGE = ["mo", "di", "mi", "do", "fr", "sa", "so"]
 WOCHENTAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
@@ -406,20 +411,32 @@ def main():
     von = jetzt.replace(hour=0, minute=0, second=0, microsecond=0)
     bis = von + timedelta(days=einst["tage"])
     alle, intern = [], []
-    for quelle in lies_quellen(notizen / "termine.txt"):
-        try:
-            gefunden = LESER[quelle["typ"]](quelle, von, bis)
-        except Exception as fehler:  # noqa: BLE001
-            print(f"  FEHLER bei {quelle['name']}: {fehler}")
-            continue
-        weg = [t for t in gefunden if AUSSCHLUSS.search(t["titel"])]
-        gefunden = [t for t in gefunden if t not in weg]
-        for t in gefunden:
-            t.update(quelle=quelle["name"], quelle_ort=quelle["ort"],
-                     schluessel=f"{quelle['name']}|{t['reihe']}")
-        print(f"  {quelle['name']}: {len(gefunden)} übernommen" + (f", {len(weg)} als intern ausgelassen" if weg else ""))
-        alle += gefunden
-        intern += [f"{quelle['name']}: {t['titel']}" for t in weg]
+    liste = lies_quellen(notizen / "termine.txt")
+    for durchgang in (1, 2):
+        nochmal = []
+        for quelle in liste:
+            try:
+                gefunden = LESER[quelle["typ"]](quelle, von, bis)
+            except Exception as fehler:  # noqa: BLE001
+                if durchgang == 1:
+                    print(f"  {quelle['name']}: nicht lesbar, später noch einmal")
+                    nochmal.append(quelle)
+                else:
+                    print(f"  FEHLER bei {quelle['name']}: {fehler}")
+                continue
+            weg = [t for t in gefunden if AUSSCHLUSS.search(t["titel"])]
+            gefunden = [t for t in gefunden if t not in weg]
+            for t in gefunden:
+                t.update(quelle=quelle["name"], quelle_ort=quelle["ort"],
+                         schluessel=f"{quelle['name']}|{t['reihe']}")
+            print(f"  {quelle['name']}: {len(gefunden)} übernommen" + (f", {len(weg)} als intern ausgelassen" if weg else ""))
+            alle += gefunden
+            intern += [f"{quelle['name']}: {t['titel']}" for t in weg]
+        if not nochmal or durchgang == 2:
+            break
+        print(f"  {len(nochmal)} Quellen in {NOCHMAL_SEKUNDEN} s noch einmal", flush=True)
+        sleep(NOCHMAL_SEKUNDEN)
+        liste = nochmal
 
     if not args.ohne_modell:
         offen = {}
