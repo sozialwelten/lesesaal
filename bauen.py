@@ -24,8 +24,13 @@ Unveränderte Dateien behalten so ihre alte Änderungszeit, und lftp lädt mit -
 nur hoch, was sich geändert hat. Seiten, die es nicht mehr gibt, verschwinden trotzdem
 aus Suchindex und Webspace.
 
-Das Hochladen läuft mit vier Übertragungen gleichzeitig und endet spätestens nach
-[seite] hochladen_hoechstens_minuten (Vorgabe 20) mit Exit-Code 3.
+Das Hochladen läuft mit zwei Übertragungen gleichzeitig und höchstens drei Verbindungen
+(net:connection-limit). Der Webspace bei All-inkl lässt von einer Adresse nur 10 gleichzeitige
+Verbindungen zu; mit vier Übertragungen war diese Grenze erreicht, sobald eine abgebrochene
+Verbindung auf dem Server noch offen stand („530 … maximum number of connections“).
+Scheitert lftp, folgt ein zweiter Versuch, nach einer 530 nach 3 Minuten, sonst nach
+1 Minute, solange die Frist reicht. Spätestens nach [seite] hochladen_hoechstens_minuten
+(Vorgabe 20) endet das Hochladen mit Exit-Code 3.
 """
 
 import argparse
@@ -33,12 +38,15 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
 PROJEKT = Path(__file__).resolve().parent
 HOCHLADEN_GESCHEITERT = 3
 HOCHLADEN_HOECHSTENS_MINUTEN = 20
+PAUSE_NACH_530 = 180
+PAUSE_SONST = 60
 
 
 def lies_env():
@@ -142,23 +150,48 @@ def main():
         return
 
     befehle = (
-        "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; set net:timeout 30; set net:max-retries 3; set net:reconnect-interval-base 10; set net:reconnect-interval-max 60; "
-        f"mirror --reverse --delete --only-newer --parallel=4 --verbose=1 '{wurzel}/' /; quit"
+        "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; set net:timeout 30; set net:max-retries 3; set net:reconnect-interval-base 10; set net:reconnect-interval-max 60; set net:connection-limit 3; "
+        f"mirror --reverse --delete --only-newer --parallel=2 --verbose=1 '{wurzel}/' /; quit"
     )
     umgebung = dict(os.environ, LFTP_PASSWORD=env["FTP_PASSWORT"])
     minuten = float(konfiguration.get("seite", {}).get("hochladen_hoechstens_minuten", HOCHLADEN_HOECHSTENS_MINUTEN))
-    try:
-        subprocess.run(
-            ["lftp", "--env-password", "-u", env["FTP_BENUTZER"], env["FTP_HOST"], "-e", befehle],
-            check=True, env=umgebung, timeout=minuten * 60,
-        )
-    except subprocess.TimeoutExpired:
-        print(f"Hochladen gescheitert: nach {minuten:g} Minuten abgebrochen", file=sys.stderr)
-        sys.exit(HOCHLADEN_GESCHEITERT)
-    except (OSError, subprocess.CalledProcessError) as fehler:
-        print(f"Hochladen gescheitert: {fehler}", file=sys.stderr)
+    if not hochladen(["lftp", "--env-password", "-u", env["FTP_BENUTZER"], env["FTP_HOST"], "-e", befehle],
+                     umgebung, time.monotonic() + minuten * 60):
         sys.exit(HOCHLADEN_GESCHEITERT)
     print(f"Hochgeladen: {adresse}")
+
+
+def hochladen(befehl, umgebung, frist):
+    """lftp aufrufen, bei einem Fehler höchstens einmal neu versuchen. True, wenn es geklappt hat.
+
+    Die Meldungen von lftp erscheinen wie gewohnt. In eigenen Meldungen steht nie der Aufruf,
+    weil er Benutzer und Server des Webspace enthält."""
+    for versuch in (1, 2):
+        rest = frist - time.monotonic()
+        if rest <= 0:
+            print("Hochladen gescheitert: Frist abgelaufen", file=sys.stderr)
+            return False
+        try:
+            erg = subprocess.run(befehl, env=umgebung, timeout=rest, stderr=subprocess.PIPE, text=True)
+        except subprocess.TimeoutExpired as fehler:
+            sys.stderr.write(fehler.stderr.decode(errors="replace") if isinstance(fehler.stderr, bytes) else (fehler.stderr or ""))
+            print("Hochladen gescheitert: Frist abgelaufen", file=sys.stderr)
+            return False
+        except OSError as fehler:
+            print(f"Hochladen gescheitert: lftp nicht startbar ({fehler.strerror})", file=sys.stderr)
+            return False
+        sys.stderr.write(erg.stderr)
+        if erg.returncode == 0:
+            return True
+        zu_viele = "530" in erg.stderr or "maximum number of connections" in erg.stderr
+        pause = PAUSE_NACH_530 if zu_viele else PAUSE_SONST
+        grund = "zu viele Verbindungen" if zu_viele else f"lftp mit Exit-Code {erg.returncode}"
+        if versuch == 2 or frist - time.monotonic() < pause + 60:
+            print(f"Hochladen gescheitert: {grund}", file=sys.stderr)
+            return False
+        print(f"Hochladen: {grund}, neuer Versuch in {pause // 60} min", file=sys.stderr, flush=True)
+        time.sleep(pause)
+    return False
 
 
 if __name__ == "__main__":
