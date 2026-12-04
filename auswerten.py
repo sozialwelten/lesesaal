@@ -10,7 +10,8 @@ Ablauf:
      jeden ein. Zu jedem Eintrag nennt es eine wörtliche Belegstelle. Der Code sucht sie im
      Transkript. Fehlt sie oder steht kein Wort des Titels in ihrer Nähe, fällt der Eintrag weg.
      Die Zeitmarke kommt aus der gefundenen Stelle. Gefiltert wird im Code. Läuft ein Abschnitt
-     fast über den Kontext, wird er geteilt und neu ausgewertet.
+     fast über den Kontext oder erreicht die Antwort ABSCHNITT_HOECHSTENS Token, wird er geteilt
+     und neu ausgewertet.
   3. Die relevantesten Einträge jeder Liste führt das Modell mit Nachdenken zusammen. Bei nur einem
      Abschnitt mit wenigen Einträgen entfällt das. Ist die Antwort nicht lesbar, weil das Nachdenken die
      Grenze erreicht hat, folgt ein zweiter Versuch ohne Nachdenken, erst danach die Auswahl nach Relevanz.
@@ -23,6 +24,12 @@ Ablauf:
   5. Markdown-Notiz nach NOTIZEN/inhalt/notizen/ schreiben, gegliedert in Teile.
 
 Die rohen Antworten des Modells landen unter DATEN/auswertungen/<quelle>/.
+
+Jede Antwort ist begrenzt: Abschnitte auf ABSCHNITT_HOECHSTENS Token (üblich sind rund 1.200),
+Hashtags auf KURZ_HOECHSTENS, das Zusammenführen wie bisher. Ohne Grenze könnte das Modell in
+einer Schleife weiterschreiben, bis TIMEOUT_SEKUNDEN abgelaufen sind (so geschehen am 01.12.2026
+in der Anreicherung des Zettelkasten-Tools). Eine abgeschnittene Antwort ist kein lesbares JSON:
+Beim Abschnitt führt sie zum Teilen, bei den Hashtags greift der vorhandene Ersatz.
 
 Mit --stoppdatei prüft das Skript vor jedem Abschnitt, ob das Stoppsignal gesetzt ist. Dann
 schätzt es die restliche Dauer. Passt sie in --hoechstens Minuten, macht es fertig, sonst
@@ -50,6 +57,9 @@ MIN_RELEVANZ_THESEN = 4
 ZUM_ZUSAMMENFUEHREN_PRO_LISTE = 15
 DENKEN_HOECHSTENS = 4000
 OHNE_DENKEN_HOECHSTENS = 2000  # zweiter Versuch beim Zusammenführen, wenn das Nachdenken die Grenze erreicht
+ABSCHNITT_HOECHSTENS = 3000  # Antwort je Abschnitt; mit rund 4.800 Token Eingabe bleibt das im Kontext
+KURZ_HOECHSTENS = 1000  # Hashtags vergeben und angleichen
+TIMEOUT_SEKUNDEN = 900  # so lange wartet eine Anfrage an Ollama höchstens
 HASHTAG_HOECHSTENS_TEILE = 3  # Hashtags aus mehr Wortteilen sind meist Sätze und keine Schlagwörter
 FUELLWOERTER = {"und", "oder", "von", "vom", "ist", "sind", "der", "die", "das", "den", "dem", "des",
                 "im", "in", "am", "an", "zu", "zum", "zur", "mit", "für", "fuer", "als", "auf", "aus",
@@ -316,7 +326,7 @@ def frage_modell(konfiguration, inhalt, schema, denken=False, hoechstens_token=N
             "options": optionen,
             "keep_alive": "10m",
         },
-        timeout=3600,
+        timeout=TIMEOUT_SEKUNDEN,
     )
     antwort.raise_for_status()
     daten = antwort.json()
@@ -415,7 +425,7 @@ def gleiche_an(konfiguration, kandidaten, vorrat):
         },
         "required": ["zuordnung"],
     }
-    roh, statistik = frage_modell(konfiguration, inhalt, schema)
+    roh, statistik = frage_modell(konfiguration, inhalt, schema, hoechstens_token=KURZ_HOECHSTENS)
     try:
         zuordnung = json.loads(roh).get("zuordnung", [])
     except json.JSONDecodeError:
@@ -443,7 +453,7 @@ def vergib_hashtags(konfiguration, meta, funde):
     )
     schema = {"type": "object", "properties": {"hashtags": {"type": "array", "items": {"type": "string"}}},
               "required": ["hashtags"]}
-    roh, statistik = frage_modell(konfiguration, inhalt, schema)
+    roh, statistik = frage_modell(konfiguration, inhalt, schema, hoechstens_token=KURZ_HOECHSTENS)
     try:
         vorgeschlagen = [str(h) for h in json.loads(roh).get("hashtags", [])]
     except json.JSONDecodeError:
@@ -595,11 +605,13 @@ def main():
             f"Transkript-Abschnitt aus der Folge „{meta['titel']}“ von {meta['quelle_name']}:\n\n"
             f"{als_text(gruppe)}\n\n---\n\nInteressenprofil:\n\n{profil}\n\n---\n\n{hinweise}{aufgabe}"
         )
-        roh, statistik = frage_modell(konfiguration, inhalt, schema_abschnitt(fmt))
-        if zu_voll(statistik) and len(gruppe) > 1:
+        roh, statistik = frage_modell(konfiguration, inhalt, schema_abschnitt(fmt), hoechstens_token=ABSCHNITT_HOECHSTENS)
+        abgeschnitten = statistik["ausgabe_token"] >= ABSCHNITT_HOECHSTENS
+        if (zu_voll(statistik) or abgeschnitten) and len(gruppe) > 1:
             mitte = len(gruppe) // 2
             warteschlange[:0] = [gruppe[:mitte], gruppe[mitte:]]
-            print(f"  Abschnitt {zeitmarke(von)} bis {zeitmarke(bis)} zu lang ({bericht(statistik)}), wird geteilt")
+            grund = "Antwort an der Grenze abgeschnitten" if abgeschnitten else "zu lang"
+            print(f"  Abschnitt {zeitmarke(von)} bis {zeitmarke(bis)} {grund} ({bericht(statistik)}), wird geteilt")
             continue
         nr += 1
         try:
