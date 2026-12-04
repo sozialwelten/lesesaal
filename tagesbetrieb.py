@@ -43,6 +43,11 @@ weil der Feed nur 15 Videos enthält. Aufgearbeitete Folgen kommen nur ins Archi
 mit ihrem echten Datum: kein Thread, keine Zeile in der Direktnachricht außer dem Fortschritt.
 Gearbeitet wird in Blöcken von `archiv_block` Folgen (laden, transkribieren, auswerten, Seite
 hochladen), bis `archiv_bis` erreicht ist, das Stoppsignal kommt oder nichts mehr offen ist.
+Neue Schritte (Laden, Transkription, Auswertung einer Folge) beginnen nur bis `archiv_bis`
+abzüglich `archiv_reserve_minuten`, weil eine angefangene Folge samt Bauen und Hochladen
+noch fertig wird. Das Hochladen muss spätestens `hochladen_nachlauf_minuten` nach `archiv_bis`
+beendet sein und wird ausgelassen, wenn die Zeit dafür nicht mehr reicht. Der Dirigent bricht
+einen Block ab, der seine Grenze um mehr als 15 Minuten überzieht.
 Zuerst kommen die Quellen mit begrenztem Rückstand, neueste zuerst, danach die Quellen mit
 „alles“ reihum. `rueckstand_reihenfolge = "alt_zuerst"` arbeitet eine Quelle von der ältesten
 Folge an auf. Bei Quellen mit Vorauswahl entscheidet das Modell auch rückwirkend, außer bei
@@ -96,6 +101,8 @@ VORGABEN = {
     "rueckstand_wochen": 4,
     "archiv_bis": "17:00",
     "archiv_block": 4,
+    "archiv_reserve_minuten": 30,
+    "hochladen_nachlauf_minuten": 10,
     "stopp_hoechstens_minuten": 10,
     "temperatur_pause": 83,
     "temperatur_weiter": 70,
@@ -148,12 +155,16 @@ class Betrieb:
         log(f"  FEHLER ({folge['versuche']}. Versuch): {text}")
         self.speichere()
 
-    def seite_hochladen(self, folgen, wofuer):
+    def seite_hochladen(self, folgen, wofuer, frist=None):
         """Baut die Seite und lädt sie hoch. Gibt True zurück, wenn beides geklappt hat.
 
         Scheitert nur das Hochladen, zählt das nicht gegen die Folgen. Sie bleiben ausgewertet
-        und kommen beim nächsten Lauf wieder dran. Scheitert das Bauen, zählt es je Folge."""
-        code = self.fuehre_aus([sys.executable, "bauen.py", "--hochladen"], ueberwachen=False)
+        und kommen beim nächsten Lauf wieder dran. Scheitert das Bauen, zählt es je Folge.
+        Mit frist muss das Hochladen bis dahin fertig sein (siehe bauen.py --frist)."""
+        befehl = [sys.executable, "bauen.py", "--hochladen"]
+        if frist is not None:
+            befehl += ["--frist", frist.isoformat(timespec="minutes")]
+        code = self.fuehre_aus(befehl, ueberwachen=False)
         if code == 0:
             return True
         if code == HOCHLADEN_GESCHEITERT:
@@ -761,33 +772,39 @@ class Betrieb:
     # Aufarbeitung
 
     def archiv(self, bis):
-        """Arbeitet ältere Folgen in Blöcken auf, bis die Frist erreicht ist oder nichts mehr offen ist."""
-        if self.frist_um(bis):
-            log(f"Aufarbeitung: Frist {bis:%H:%M} schon erreicht")
+        """Arbeitet ältere Folgen in Blöcken auf, bis die Frist erreicht ist oder nichts mehr offen ist.
+
+        Neue Schritte beginnen nur bis bis minus archiv_reserve_minuten. Das Hochladen muss bis
+        bis plus hochladen_nachlauf_minuten fertig sein."""
+        reserve = float(self.einst["archiv_reserve_minuten"])
+        beginnen_bis = bis - timedelta(minutes=reserve)
+        hochladen_bis = bis + timedelta(minutes=float(self.einst["hochladen_nachlauf_minuten"]))
+        if self.frist_um(beginnen_bis):
+            log(f"Aufarbeitung: Frist {bis:%H:%M} abzüglich {reserve:.0f} min Reserve schon erreicht")
             return
-        log(f"Aufarbeitung bis {bis:%H:%M}")
-        while not self.stopp() and not self.frist_um(bis):
+        log(f"Aufarbeitung bis {bis:%H:%M}, neue Schritte bis {beginnen_bis:%H:%M}, Hochladen bis {hochladen_bis:%H:%M}")
+        while not self.stopp() and not self.frist_um(beginnen_bis):
             block = self.offen("gefunden geladen transkribiert ausgewertet", archiv=True)[:self.einst["archiv_block"]]
             if not block:
                 log("Aufarbeitung: nichts mehr offen")
                 break
             vorher = [(f["stufe"], f.get("versuche", 0)) for f in block]
-            self.laden_und_transkribieren([f for f in block if f["stufe"] in ("gefunden", "geladen")], bis)
-            if self.stopp() or self.frist_um(bis):
+            self.laden_und_transkribieren([f for f in block if f["stufe"] in ("gefunden", "geladen")], beginnen_bis)
+            if self.stopp() or self.frist_um(beginnen_bis):
                 break
-            self.auswerten([f for f in block if f["stufe"] == "transkribiert"], bis)
-            self.archiv_veroeffentlichen([f for f in block if f["stufe"] == "ausgewertet"])
+            self.auswerten([f for f in block if f["stufe"] == "transkribiert"], beginnen_bis)
+            self.archiv_veroeffentlichen([f for f in block if f["stufe"] == "ausgewertet"], hochladen_bis)
             if [(f["stufe"], f.get("versuche", 0)) for f in block] == vorher:
                 log("Aufarbeitung: kein Fortschritt in diesem Block, Ende für heute")
                 break
         self.archiv_nachtrag(bis)
 
-    def archiv_veroeffentlichen(self, folgen):
+    def archiv_veroeffentlichen(self, folgen, frist=None):
         """Seite bauen und hochladen, ohne Threads. Die Notizen tragen ihr echtes Datum."""
         if not folgen or self.stopp():
             return
         log(f"Aufarbeitung veröffentlichen: {len(folgen)} Notizen")
-        if not self.seite_hochladen(folgen, "Aufarbeitung"):
+        if not self.seite_hochladen(folgen, "Aufarbeitung", frist):
             return
         for folge in folgen:
             self.setze(folge, "veroeffentlicht")

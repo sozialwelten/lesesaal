@@ -4,6 +4,8 @@ Aufruf:
   .venv/bin/python bauen.py              baut nach DATEN/seite/
   .venv/bin/python bauen.py --vorschau   lokale Vorschau unter http://localhost:1313/ (ohne Suche)
   .venv/bin/python bauen.py --hochladen  baut und lädt per FTPS hoch
+  .venv/bin/python bauen.py --hochladen --frist 2026-12-04T17:10
+                                         wie oben, das Hochladen muss bis zu diesem Zeitpunkt fertig sein
 
 Exit-Codes: 0 fertig, 3 gebaut, aber das Hochladen ist gescheitert (Netz oder Webspace),
 sonst ist das Bauen gescheitert.
@@ -31,6 +33,12 @@ Verbindung auf dem Server noch offen stand („530 … maximum number of connect
 Scheitert lftp, folgt ein zweiter Versuch, nach einer 530 nach 3 Minuten, sonst nach
 1 Minute, solange die Frist reicht. Spätestens nach [seite] hochladen_hoechstens_minuten
 (Vorgabe 20) endet das Hochladen mit Exit-Code 3.
+
+Mit --frist endet es außerdem spätestens zu diesem Zeitpunkt. So ruft die Aufarbeitung bauen.py
+auf, damit ein Block des Dirigenten nicht mitten im Hochladen abgebrochen wird. Bleiben bis zur
+Frist weniger als HOCHLADEN_MINDESTENS_MINUTEN, wird gar nicht erst hochgeladen (Exit-Code 3):
+Ein ausgelassenes Hochladen holt der nächste Lauf nach, ein abgebrochenes lässt den Webspace
+bis dahin halb aktualisiert zurück.
 """
 
 import argparse
@@ -40,11 +48,13 @@ import subprocess
 import sys
 import time
 import tomllib
+from datetime import datetime
 from pathlib import Path
 
 PROJEKT = Path(__file__).resolve().parent
 HOCHLADEN_GESCHEITERT = 3
 HOCHLADEN_HOECHSTENS_MINUTEN = 20
+HOCHLADEN_MINDESTENS_MINUTEN = 5
 PAUSE_NACH_530 = 180
 PAUSE_SONST = 60
 
@@ -104,7 +114,13 @@ def main():
     parser = argparse.ArgumentParser(description="Lesesaal-Seite bauen und hochladen")
     parser.add_argument("--vorschau", action="store_true", help="lokale Vorschau starten")
     parser.add_argument("--hochladen", action="store_true", help="nach dem Bauen hochladen")
+    parser.add_argument("--frist", metavar="JJJJ-MM-TTTHH:MM",
+                        help="Hochladen spätestens zu diesem Zeitpunkt beenden, bei zu wenig Zeit auslassen")
     args = parser.parse_args()
+    try:
+        frist = datetime.fromisoformat(args.frist) if args.frist else None
+    except ValueError:
+        parser.error(f"--frist {args.frist}: kein Zeitpunkt im Format JJJJ-MM-TTTHH:MM")
 
     with open(PROJEKT / "config.toml", "rb") as datei:
         konfiguration = tomllib.load(datei)
@@ -155,8 +171,16 @@ def main():
     )
     umgebung = dict(os.environ, LFTP_PASSWORD=env["FTP_PASSWORT"])
     minuten = float(konfiguration.get("seite", {}).get("hochladen_hoechstens_minuten", HOCHLADEN_HOECHSTENS_MINUTEN))
+    sekunden = minuten * 60
+    if frist is not None:
+        bis_frist = (frist - datetime.now()).total_seconds()
+        if bis_frist < HOCHLADEN_MINDESTENS_MINUTEN * 60:
+            print(f"Hochladen ausgelassen: bis zur Frist {frist:%H:%M} bleiben weniger als "
+                  f"{HOCHLADEN_MINDESTENS_MINUTEN} min, der nächste Lauf lädt nach", file=sys.stderr)
+            sys.exit(HOCHLADEN_GESCHEITERT)
+        sekunden = min(sekunden, bis_frist)
     if not hochladen(["lftp", "--env-password", "-u", env["FTP_BENUTZER"], env["FTP_HOST"], "-e", befehle],
-                     umgebung, time.monotonic() + minuten * 60):
+                     umgebung, time.monotonic() + sekunden):
         sys.exit(HOCHLADEN_GESCHEITERT)
     print(f"Hochgeladen: {adresse}")
 
