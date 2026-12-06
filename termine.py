@@ -354,7 +354,14 @@ def schreibe_seite(pfad, termine, tage):
     return True
 
 
+def ohne_zeitstempel(daten):
+    """Kalenderdaten ohne die DTSTAMP-Zeilen, die bei jedem Lauf die aktuelle Zeit tragen."""
+    return b"\n".join(z for z in daten.splitlines() if not z.startswith(b"DTSTAMP"))
+
+
 def schreibe_kalender(pfad, termine):
+    """Schreibt den Kalender, aber nur, wenn sich mehr als die Zeitstempel ändert. Sonst stünde nach jedem Lauf
+    eine geänderte termine.ics im Notizen-Repository, die nie committet wird. Gibt zurück, ob geschrieben wurde."""
     kalender = icalendar.Calendar()
     kalender.add("prodid", "-//Lesesaal//Termine//DE")
     kalender.add("version", "2.0")
@@ -376,7 +383,11 @@ def schreibe_kalender(pfad, termine):
             e.add("description", t["beschreibung"])
         e.add("dtstamp", datetime.now(BERLIN))
         kalender.add_component(e)
-    pfad.write_bytes(kalender.to_ical())
+    neu = kalender.to_ical()
+    if pfad.exists() and ohne_zeitstempel(pfad.read_bytes()) == ohne_zeitstempel(neu):
+        return False
+    pfad.write_bytes(neu)
+    return True
 
 
 def main():
@@ -475,7 +486,7 @@ def main():
 
     seite = notizen / "inhalt" / "termine" / "index.md"
     geaendert = schreibe_seite(seite, gewaehlt, einst["tage"])
-    schreibe_kalender(seite.with_name("termine.ics"), [t for t in gewaehlt if not t["kollision"]])
+    geaendert = schreibe_kalender(seite.with_name("termine.ics"), [t for t in gewaehlt if not t["kollision"]]) or geaendert
     bald = [{"zeit": f"{WOCHENTAGE[t['beginn'].weekday()][:2]} {t['beginn']:%d.%m.}"
              + ("" if t["ganztags"] else f" {t['beginn']:%H:%M}"),
              "titel": t["titel"], "quelle": t["quelle"]}
