@@ -210,3 +210,29 @@ hoechstens_pro_lauf = 3
 vorauswahl = true
 vorauswahl_ab = 4
 ohne_titel_mit = ["#ad"]
+
+[finanzpresse]
+aktiv = true
+eingang = "/home/apollon/Downloads"                     # hier legt der Browser die PDFs ab
+ablage = "/home/apollon/Nextcloud/Wolkenstadt/Dokumente/Arbeitsorganisation/Weiterbildung/Bilanzbuchhalter/Finanzpresse"
+zettel_konto = "hotelfachwesen"                         # Begriffe als Zettel in dieses Konto, nur für Follower; leer schaltet ab
+glossar_je_ausgabe = 4                                  # Begriffe aus den eigenen Mitschriften je Ausgabe
+neue_je_ausgabe = 3                                     # neue Begriffe vom Modell je Ausgabe
+themen_hoechstens = 12                                  # weitere Themen in der Notiz, nach Relevanz
+themen_je_ressort = 3                                   # davon höchstens so viele aus einem Ressort
+wiederholung_tage = 28                                  # derselbe Begriff frühestens nach so vielen Tagen wieder
+mitschriften = "/home/apollon/Nextcloud/Wolkenstadt/Dokumente/Arbeitsorganisation/Obsidian_Vault/Steuerfach"
+mitschriften_muster = "_(Finanzmanagement|KLR)_"        # welche Mitschriften ins Glossar kommen (Dateiname)
+faecher = ["Finanzmanagement", "Kosten- und Leistungsrechnung", "Jahresabschluss", "Steuern"]
+ressorts_aus = ["Inhalt", "Literatur", "Kunstmarkt"]    # dazu immer die Titelseite
+begriffe_ressorts = ["Finanzen", "Märkte", "Unternehmen", "Immobilien"]   # nur hier schlägt das Modell neue Begriffe vor
+direktnachricht = true                                  # Zusammenfassung mit Link an [betrieb] bericht_an
+zettel_kopf = "==Finanzpresse=="                        # erste Zeile jedes Zettels, Kennzeichnung der Reihe
+vermerk_wikipedia = "#Wikipedia"                        # jeder Zettel: Erklärung wörtlich aus der Wikipedia, mit Link
+vermerk_mitschrift = "#Mitschrift"                      # zusätzlich, wenn der Begriff in den eigenen Mitschriften steht
+
+[[finanzpresse.zeitung]]
+kennung = "handelsblatt"
+name = "Handelsblatt"
+muster = "HB_HEFTE_HB_*.pdf"                            # Ganzausgabe von Genios über den VÖBB, Datum TTMMJJJJ vor .pdf
+fusszeile = "#Finanzpresse #Handelsblatt #Fachbegriff #Bilanzbuchhalter"
