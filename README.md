@@ -79,7 +79,7 @@ Zuerst kommen die Quellen mit begrenztem Rückstand dran, neueste Folge zuerst, 
 
 Das Ergebnis wird unter „Aufarbeitung“ an die Berichtsdatei des Tages angehängt. Die Direktnachricht ist zu diesem Zeitpunkt schon verschickt.
 
-**Nur Aufarbeitung:** `tagesbetrieb.py --nur-archiv --archiv-bis HH:MM` arbeitet nur ältere Folgen auf, ohne Feeds, Fedi, Termine, Threads und Direktnachricht. Der Bericht kommt in eine eigene Datei `DATEN/berichte/…_aufarbeitung.md`. So lässt sich die Aufarbeitung von außen in Zeitblöcken aufrufen, etwa von einem Zeitplan, der den Rechner über den Tag zwischen mehreren Aufgaben aufteilt. Die Sperre gegen einen doppelten Start gilt auch hier.
+**Nur Aufarbeitung:** `tagesbetrieb.py --nur-archiv --archiv-bis HH:MM` arbeitet nur ältere Folgen auf, ohne Feeds, Fedi, Termine, Threads und Direktnachricht. Der Bericht kommt in eine eigene Datei `DATEN/berichte/…_aufarbeitung.md`. So lässt sich die Aufarbeitung von außen in Zeitblöcken aufrufen, etwa von einem Zeitplan, der den Rechner über den Tag zwischen mehreren Aufgaben aufteilt. Die Sperre gegen einen doppelten Start gilt auch hier. Ist sie belegt, endet `tagesbetrieb.py` mit Exit-Code 5, wie die Finanzpresse. Der Dirigent wartet dann und versucht es erneut.
 
 ## Auswertung im Detail
 

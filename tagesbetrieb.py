@@ -972,7 +972,11 @@ def main():
     try:
         fcntl.flock(sperre, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        raise SystemExit("Der Tagesbetrieb läuft schon.") from None
+        # Exit-Code 5 heißt „Sperre belegt, später noch einmal“, wie bei finanzpresse.py. Der Dirigent wartet
+        # dann und versucht es erneut, statt es als Fehler zu zählen.
+        print("Die Sperre des Lesesaals ist belegt (Tagesbetrieb, Finanzpresse, Abschrift oder Anreicherung). "
+              "Später noch einmal.", file=sys.stderr)
+        sys.exit(5)
 
     betrieb.stoppdatei.unlink(missing_ok=True)
     stunde, _, minute = (args.archiv_bis or str(betrieb.einst["archiv_bis"])).partition(":")
