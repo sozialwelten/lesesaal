@@ -236,3 +236,20 @@ kennung = "handelsblatt"
 name = "Handelsblatt"
 muster = "HB_HEFTE_HB_*.pdf"                            # Ganzausgabe von Genios über den VÖBB, Datum TTMMJJJJ vor .pdf
 fusszeile = "#Finanzpresse #Handelsblatt #Fachbegriff #Bilanzbuchhalter"
+
+[vortraege]
+# Vorträge von media.ccc.de sichten (vortraege.py), Auswahl über eine Notiz im Vault
+fundliste = "/home/apollon/Nextcloud/Wolkenstadt/Dokumente/Arbeitsorganisation/Obsidian_Vault/Assistenz/Projekte/Vorträge Fundliste.md"
+sprachen = ["deu", "eng"]       # Originalsprache laut media.ccc.de
+je_anfrage = 15                 # so viele Vorträge bewertet das Modell auf einmal
+fundliste_ab = 4                # ab dieser Relevanz kommt ein Vortrag in die Fundliste
+offen_hoechstens = 40           # so viele offene Funde zeigt die Notiz höchstens
+holen_alle_stunden = 24         # so oft wird das Verzeichnis von media.ccc.de aufgefrischt
+# Treffer in Titel, Beschreibung oder Schlagworten werden zuerst bewertet (Teilwörter, klein geschrieben)
+stichworte = ['geld', 'finanz', 'vereins', 'vereine\b', 'verein\b', 'gemeinnütz', 'spende', 'steuer', 'buchhalt',
+              'buchführ', 'genossenschaft', 'förderung', 'fördermittel', 'förderprogramm', 'crowdfund', 'kasse',
+              'budget', 'haushalt', 'bezahl', 'zahlung', 'kosten\b', 'einnahm', 'ehrenamt', 'nachhaltig', 'ökonom',
+              'wirtschaft', 'kooperativ', 'rechtsform', 'satzung', 'hackspace', 'hackerspace', 'makerspace',
+              'money', 'funding', 'fundrais', 'donat', 'tax(es|ation)?\b', 'cooperative', 'co-op\b', 'non-?profit',
+              'payment', 'econom', 'accounting', 'sustainab', 'volunteer', 'ngos?\b', 'grants?\b', 'patreon',
+              'liberapay', 'open ?collective']

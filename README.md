@@ -290,6 +290,9 @@ Aus dem Projektordner:
 .venv/bin/python szene.py --nur-zeigen            neue Beiträge der beobachteten Konten anzeigen (--tage N)
 .venv/bin/python termine.py --nur-zeigen          Termine und Auswahl anzeigen
 .venv/bin/python finanzpresse.py                  neue Zeitungsausgaben auswerten (--bis HH:MM oder 2026-12-14T01:30, --ohne-senden)
+.venv/bin/python vortraege.py sichten --minuten 60  Vorträge von media.ccc.de bewerten, Fundliste pflegen
+.venv/bin/python vortraege.py pflegen             Verzeichnis auffrischen, Auswahl aus der Fundliste übernehmen
+.venv/bin/python vortraege.py --stand             wie viele Vorträge bewertet und offen sind
 .venv/bin/python finanzpresse.py --stand          offene Ausgaben anzeigen
 .venv/bin/python finanzpresse.py --nur-zeigen     Seiten und Abschnitte zeigen, ohne Modell
 .venv/bin/python finanzpresse.py --probe 2        zwei Abschnitte auswerten und nur zeigen (--ab SEITE)
@@ -343,6 +346,16 @@ DATEN/
 - Erster Tageslauf: 14 Folgen aus sechs Podcasts, rund 24 Stunden Audio, in gut sechs Stunden, ohne Fehler und ohne Temperaturpause.
 - Terminauswahl: rund 50 neue Terminreihen in zwei Stapeln in zwei Minuten. Danach nur noch neue Reihen.
 - Offene Desktop-Programme mit Grafikbeschleunigung (Browser, Office) verdrängen einen Teil des Modells auf den Prozessor. Dann wird die Auswertung etwa dreimal langsamer. Der Tagesbetrieb prüft das über die Schnittstelle von Ollama und warnt im Bericht.
+
+## Vorträge
+
+`vortraege.py` sichtet die Vorträge von media.ccc.de für das Projekt Vorlesungen und Vorträge. Das Verzeichnis kommt über die öffentliche Schnittstelle (api.media.ccc.de/public): je Vortrag Titel, Untertitel, Beschreibung, Sprache, Länge, Personen, Konferenz und Schlagworte, aber keine Aufnahmen. Eine Konferenz wird nur neu abgerufen, wenn dort etwas erschienen ist. Am 13.12.2026 waren es 476 Konferenzen mit 17.516 Vorträgen, davon 17.481 auf Deutsch oder Englisch.
+
+Das Modell aus `[ollama]` bewertet je Anfrage 15 Vorträge gegen das ganze Interessenprofil, mit Relevanz 1 bis 5 und einem Satz Begründung. Zuerst kommen Vorträge, bei denen eines der `[vortraege] stichworte` am Wortanfang in Titel, Untertitel oder Schlagworten steht, danach alle übrigen, jeweils die neuesten zuerst. Die Beschreibung zählt für die Reihenfolge nicht, weil dort Textbausteine wie Lizenz- und Förderhinweise stehen. Eine Anfrage dauert etwa 70 Sekunden. Sperre, Stoppsignal und Temperaturpause wie bei der Finanzpresse. Ist die Zeit um, endet das Programm mit Exit-Code 0, beim Stoppsignal mit 3, bei belegter Sperre mit 5. Im Dirigenten läuft das als Aufgabe `sichtung`.
+
+Die Funde ab Relevanz `[vortraege] fundliste_ab` stehen in der Notiz `[vortraege] fundliste` im Vault, höchstens `offen_hoechstens` auf einmal, die besten zuerst. Oben in der Notiz erklärt eine Legende die Auswahl: `x` im Kästchen heißt auswerten mit Notiz im Lesesaal, `z` auswerten mit Notiz im Zettelkasten-Vault, `n` nicht auswerten. Ein leeres Kästchen bleibt stehen. Aus einer fehlenden Zeile folgt nichts, der Fund steht beim nächsten Durchgang wieder da. Entschiedene Funde verschwinden aus der Liste, die Entscheidung steht in `DATEN/vortraege/bestand.json`. Die Notiz wird nur geschrieben, wenn sie sich seit dem Lesen nicht verändert hat. `vortraege.py pflegen` übernimmt die Auswahl ohne Grafikkarte, der Dirigent ruft es bei jedem Blick nach neuer Arbeit auf.
+
+Das Auswerten der ausgewählten Vorträge (Tonspur laden, mit noScribe transkribieren, Notiz je Vortrag) ist noch nicht gebaut.
 
 ## Lizenz
 
