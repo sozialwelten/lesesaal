@@ -952,7 +952,8 @@ def main():
     parser.add_argument("--danach-aus", action="store_true", help="medienlabor nach dem Lauf herunterfahren")
     parser.add_argument("--stand", action="store_true", help="nur den Stand aller Folgen anzeigen")
     parser.add_argument("--ohne-archiv", action="store_true", help="heute keine älteren Folgen aufarbeiten")
-    parser.add_argument("--archiv-bis", metavar="HH:MM", help="Aufarbeitung heute nur bis zu dieser Uhrzeit")
+    parser.add_argument("--archiv-bis", metavar="HH:MM", help="Aufarbeitung heute nur bis zu dieser Uhrzeit, "
+                        "oder bis Datum und Uhrzeit wie 2026-12-14T01:30")
     parser.add_argument("--nur-archiv", action="store_true",
                         help="nur ältere Folgen aufarbeiten: keine Feeds, kein Posten, keine Direktnachricht")
     parser.add_argument("--nur-veroeffentlichen", action="store_true",
@@ -979,8 +980,12 @@ def main():
         sys.exit(5)
 
     betrieb.stoppdatei.unlink(missing_ok=True)
-    stunde, _, minute = (args.archiv_bis or str(betrieb.einst["archiv_bis"])).partition(":")
-    bis = datetime.now().replace(hour=int(stunde), minute=int(minute or 0), second=0, microsecond=0)
+    grenze = args.archiv_bis or str(betrieb.einst["archiv_bis"])
+    if "T" in grenze:  # Datum mit Uhrzeit, so übergibt der Dirigent Grenzen, auch über Mitternacht
+        bis = datetime.fromisoformat(grenze)
+    else:
+        stunde, _, minute = grenze.partition(":")
+        bis = datetime.now().replace(hour=int(stunde), minute=int(minute or 0), second=0, microsecond=0)
     if args.nur_veroeffentlichen:
         print(f"\n===== Veröffentlichen {betrieb.beginn:%d.%m.%Y %H:%M} =====", flush=True)
         betrieb.veroeffentlichen()

@@ -79,7 +79,7 @@ Zuerst kommen die Quellen mit begrenztem Rückstand dran, neueste Folge zuerst, 
 
 Das Ergebnis wird unter „Aufarbeitung“ an die Berichtsdatei des Tages angehängt. Die Direktnachricht ist zu diesem Zeitpunkt schon verschickt.
 
-**Nur Aufarbeitung:** `tagesbetrieb.py --nur-archiv --archiv-bis HH:MM` arbeitet nur ältere Folgen auf, ohne Feeds, Fedi, Termine, Threads und Direktnachricht. Der Bericht kommt in eine eigene Datei `DATEN/berichte/…_aufarbeitung.md`. So lässt sich die Aufarbeitung von außen in Zeitblöcken aufrufen, etwa von einem Zeitplan, der den Rechner über den Tag zwischen mehreren Aufgaben aufteilt. Die Sperre gegen einen doppelten Start gilt auch hier. Ist sie belegt, endet `tagesbetrieb.py` mit Exit-Code 5, wie die Finanzpresse. Der Dirigent wartet dann und versucht es erneut.
+**Nur Aufarbeitung:** `tagesbetrieb.py --nur-archiv --archiv-bis HH:MM` arbeitet nur ältere Folgen auf, ohne Feeds, Fedi, Termine, Threads und Direktnachricht. Die Grenze darf auch Datum und Uhrzeit sein, etwa `--archiv-bis 2026-12-14T01:30`. So übergibt der Dirigent seine Blockgrenzen, damit ein Block über Mitternacht nicht an einer Uhrzeit von heute scheitert. Der Bericht kommt in eine eigene Datei `DATEN/berichte/…_aufarbeitung.md`. So lässt sich die Aufarbeitung von außen in Zeitblöcken aufrufen, etwa von einem Zeitplan, der den Rechner über den Tag zwischen mehreren Aufgaben aufteilt. Die Sperre gegen einen doppelten Start gilt auch hier. Ist sie belegt, endet `tagesbetrieb.py` mit Exit-Code 5, wie die Finanzpresse. Der Dirigent wartet dann und versucht es erneut.
 
 ## Auswertung im Detail
 
@@ -289,7 +289,7 @@ Aus dem Projektordner:
 .venv/bin/python auswerten.py TRANSKRIPT.json     auswerten und Notiz schreiben
 .venv/bin/python szene.py --nur-zeigen            neue Beiträge der beobachteten Konten anzeigen (--tage N)
 .venv/bin/python termine.py --nur-zeigen          Termine und Auswahl anzeigen
-.venv/bin/python finanzpresse.py                  neue Zeitungsausgaben auswerten (--bis HH:MM, --ohne-senden)
+.venv/bin/python finanzpresse.py                  neue Zeitungsausgaben auswerten (--bis HH:MM oder 2026-12-14T01:30, --ohne-senden)
 .venv/bin/python finanzpresse.py --stand          offene Ausgaben anzeigen
 .venv/bin/python finanzpresse.py --nur-zeigen     Seiten und Abschnitte zeigen, ohne Modell
 .venv/bin/python finanzpresse.py --probe 2        zwei Abschnitte auswerten und nur zeigen (--ab SEITE)

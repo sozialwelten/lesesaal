@@ -1308,7 +1308,8 @@ def stand_anzeigen(fp):
 
 def main():
     parser = argparse.ArgumentParser(description="Zeitungsausgaben als PDF auswerten (Finanzpresse)")
-    parser.add_argument("--bis", metavar="HH:MM", help="ab dieser Uhrzeit keinen neuen Abschnitt beginnen")
+    parser.add_argument("--bis", metavar="HH:MM", help="ab dieser Uhrzeit keinen neuen Abschnitt beginnen, "
+                        "auch als Datum und Uhrzeit wie 2026-12-14T01:30")
     parser.add_argument("--stand", action="store_true", help="zeigen, was offen ist")
     parser.add_argument("--nur-zeigen", action="store_true", help="Seiten und Abschnitte zeigen, ohne Modell")
     parser.add_argument("--probe", type=int, metavar="N", help="die ersten N Abschnitte auswerten und nur zeigen")
@@ -1381,7 +1382,9 @@ def main():
         print("Die Sperre des Lesesaals ist belegt (Tagesbetrieb, Finanzpresse oder ein anderes Programm, "
               "das dieselbe Sperre nutzt). Später noch einmal.")
         sys.exit(BELEGT)
-    if args.bis:
+    if args.bis and "T" in args.bis:  # Datum mit Uhrzeit, so übergibt der Dirigent Grenzen, auch über Mitternacht
+        fp.bis = datetime.fromisoformat(args.bis)
+    elif args.bis:
         stunde, _, minute = args.bis.partition(":")
         fp.bis = datetime.now().replace(hour=int(stunde), minute=int(minute or 0), second=0, microsecond=0)
 
