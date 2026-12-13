@@ -25,10 +25,11 @@ Stoppsignal mit 3, bei belegter Sperre mit 5, mit derselben Sperre DATEN/tagesbe
 finanzpresse.py.
 
 Fundliste: Die Notiz [vortraege] fundliste im Vault zeigt höchstens [vortraege] offen_hoechstens offene
-Funde ab Relevanz [vortraege] fundliste_ab, die besten zuerst. Ein Kästchen mit x heißt auswerten für den
-Lesesaal, z auswerten für den Zettelkasten-Vault, n nicht auswerten. Entschiedene Funde verschwinden aus
-der Liste, ihre Entscheidung steht in DATEN/vortraege/bestand.json. Aus einem leeren Kästchen oder einer
-fehlenden Zeile folgt nichts: Der Fund bleibt offen und steht beim nächsten Durchgang wieder da. Die Notiz
+Funde ab Relevanz [vortraege] fundliste_ab, die besten zuerst. Jeder Fund hat ein Kästchen und darunter
+zwei: „lieber Zettelkasten“ und „nicht interessant“. Haken am Fund heißt auswerten für den Lesesaal, Haken
+bei „lieber Zettelkasten“ auswerten für den Zettelkasten-Vault, Haken bei „nicht interessant“ nein. So
+reicht Antippen, auch in der Leseansicht. Entschiedene Funde verschwinden aus der Liste, ihre Entscheidung
+steht in DATEN/vortraege/bestand.json. Aus leeren Kästchen oder einer fehlenden Zeile folgt nichts: Der Fund bleibt offen und steht beim nächsten Durchgang wieder da. Die Notiz
 wird nur geschrieben, wenn sie sich seit dem Lesen nicht verändert hat.
 """
 
@@ -66,7 +67,8 @@ VORGABEN = {
 BETRIEB = {"temperatur_pause": 83, "temperatur_weiter": 70, "temperatur_abfrage_sekunden": 15}
 PROFIL = ["Tech", "Lernstoff", "Theorie", "Finanzen", "Netzwerk und Andocken"]
 ZEICHEN = {"x": "lesesaal", "z": "zettelkasten", "n": "nein"}
-ZEILE = re.compile(r"^\s*- \[(.)\] .*`id:([0-9a-f]{8})`")
+ZEILE = re.compile(r"^- \[(.)\] .*`id:([0-9a-f]{8})`")
+UNTERPUNKT = re.compile(r"^\s+- \[(.)\] (lieber Zettelkasten|nicht interessant)")
 SPRACHEN = {"deu": "Deutsch", "eng": "Englisch"}
 
 
@@ -267,11 +269,7 @@ class Vortraege:
         alt = pfad.read_text(encoding="utf-8") if pfad.exists() else ""
         gelesen = pfad.stat().st_mtime_ns if pfad.exists() else None
         nach_id = {g[:8]: g for g in self.bestand}
-        entschieden = {}
-        for zeile in alt.splitlines():
-            treffer = ZEILE.match(zeile)
-            if treffer and treffer.group(1).lower() in ZEICHEN and treffer.group(2) in nach_id:
-                entschieden[nach_id[treffer.group(2)]] = ZEICHEN[treffer.group(1).lower()]
+        entschieden = self.auswahl(alt, nach_id)
         heute = datetime.now().isoformat(timespec="seconds")
         for guid, wahl in entschieden.items():
             self.bestand[guid].update(entscheidung=wahl, entschieden=heute)
@@ -296,6 +294,35 @@ class Vortraege:
         log(f"Fundliste: {len(zeigen)} offen gezeigt, übernommen {zahl['lesesaal']} Lesesaal, "
             f"{zahl['zettelkasten']} Zettelkasten, {zahl['nein']} nein")
 
+    @staticmethod
+    def auswahl(text, nach_id):
+        """Entscheidungen aus der Notiz: Haken am Fund heißt Lesesaal, Haken bei „lieber Zettelkasten“
+        Zettelkasten-Vault, Haken bei „nicht interessant“ nein. Ein Buchstabe z oder n im Kästchen
+        des Fundes gilt wie die Unterpunkte."""
+        haken = {}
+        aktuell = None
+        for zeile in text.splitlines():
+            treffer = ZEILE.match(zeile)
+            if treffer:
+                aktuell = nach_id.get(treffer.group(2))
+                if aktuell:
+                    haken[aktuell] = {"fund": treffer.group(1).lower()}
+                continue
+            unter = UNTERPUNKT.match(zeile)
+            if unter and aktuell and unter.group(1).lower() != " ":
+                haken[aktuell][unter.group(2)] = True
+            elif not zeile.startswith((" ", "\t")):
+                aktuell = None
+        entschieden = {}
+        for guid, h in haken.items():
+            if h.get("nicht interessant") or h["fund"] == "n":
+                entschieden[guid] = "nein"
+            elif h.get("lieber Zettelkasten") or h["fund"] == "z":
+                entschieden[guid] = "zettelkasten"
+            elif h["fund"] not in (" ", ""):
+                entschieden[guid] = "lesesaal"
+        return entschieden
+
     def notiz(self, zeigen, alle_offen):
         kopf = [
             "Diese Liste pflegt `vortraege.py` im Lesesaal. Sie zeigt Vorträge von media.ccc.de, die das lokale "
@@ -303,17 +330,15 @@ class Vortraege:
             "nicht hier, das Programm schreibt die Liste neu. Zum Projekt: [[Projekt Vorlesungen und Vorträge]].",
             "",
             "> [!tip] So wählst Du aus",
-            "> Kästchen antippen, dann steht darin ein `x`. Für eine andere Wahl das `x` durch den Buchstaben ersetzen.",
-            ">",
-            "> | im Kästchen | heißt |",
+            "> | Haken bei | heißt |",
             "> |---|---|",
-            "> | `x` | auswerten, Notiz in den Lesesaal |",
-            "> | `z` | auswerten, Notiz in den Zettelkasten-Vault |",
-            "> | `n` | nicht auswerten |",
-            "> | leer | bleibt stehen, bis Du entscheidest |",
+            "> | dem Fund | auswerten, Notiz in den Lesesaal |",
+            "> | lieber Zettelkasten | auswerten, Notiz in den Zettelkasten-Vault |",
+            "> | nicht interessant | nicht auswerten |",
+            "> | nichts | bleibt stehen, bis Du entscheidest |",
             ">",
             "> Entschiedene Funde verschwinden beim nächsten Durchgang aus der Liste. Eine gelöschte Zeile kommt "
-            "wieder, nur `n` ist ein Nein.",
+            "wieder, nur „nicht interessant“ ist ein Nein.",
             "",
             "## Funde",
             "",
@@ -327,6 +352,8 @@ class Vortraege:
             personen = ", ".join(v.get("personen", [])[:3])
             zeilen.append(f"- [ ] **{titel}**{' · ' + personen if personen else ''} ({angaben}) · "
                           f"Relevanz {v['relevanz']}: {v.get('grund', '')} [ansehen]({v['link']}) `id:{g[:8]}`")
+            zeilen.append("\t- [ ] lieber Zettelkasten")
+            zeilen.append("\t- [ ] nicht interessant")
         if not zeilen:
             zeilen.append("Noch keine Funde. Die Sichtung läuft über den Dirigenten.")
         fuss = ["", f"Stand {datetime.now():%d.%m.%Y %H:%M}: {self.stand_text()}"]
