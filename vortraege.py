@@ -26,9 +26,10 @@ finanzpresse.py.
 
 Fundliste: Die Notiz [vortraege] fundliste im Vault zeigt höchstens [vortraege] offen_hoechstens offene
 Funde ab Relevanz [vortraege] fundliste_ab, die besten zuerst. Jeder Fund hat ein Kästchen und darunter
-zwei: „lieber Zettelkasten“ und „nicht interessant“. Haken am Fund heißt auswerten für den Lesesaal, Haken
-bei „lieber Zettelkasten“ auswerten für den Zettelkasten-Vault, Haken bei „nicht interessant“ nein. So
-reicht Antippen, auch in der Leseansicht. Entschiedene Funde verschwinden aus der Liste, ihre Entscheidung
+zwei: „auch in den Zettelkasten“ und „nicht interessant“. Haken am Fund heißt auswerten für den Lesesaal,
+dazu „auch in den Zettelkasten“ zusätzlich eine Notiz im Zettelkasten-Vault (beides), nur dieser Haken
+allein den Zettelkasten-Vault, Haken bei „nicht interessant“ nein. So reicht Antippen, auch in der
+Leseansicht. Entschiedene Funde verschwinden aus der Liste, ihre Entscheidung
 steht in DATEN/vortraege/bestand.json. Aus leeren Kästchen oder einer fehlenden Zeile folgt nichts: Der Fund bleibt offen und steht beim nächsten Durchgang wieder da. Die Notiz
 wird nur geschrieben, wenn sie sich seit dem Lesen nicht verändert hat.
 """
@@ -66,9 +67,9 @@ VORGABEN = {
 }
 BETRIEB = {"temperatur_pause": 83, "temperatur_weiter": 70, "temperatur_abfrage_sekunden": 15}
 PROFIL = ["Tech", "Lernstoff", "Theorie", "Finanzen", "Netzwerk und Andocken"]
-ZEICHEN = {"x": "lesesaal", "z": "zettelkasten", "n": "nein"}
+ZEICHEN = {"x": "lesesaal", "z": "zettelkasten", "n": "nein", "b": "beides"}
 ZEILE = re.compile(r"^- \[(.)\] .*`id:([0-9a-f]{8})`")
-UNTERPUNKT = re.compile(r"^\s+- \[(.)\] (lieber Zettelkasten|nicht interessant)")
+UNTERPUNKT = re.compile(r"^\s+- \[(.)\] (auch in den Zettelkasten|lieber Zettelkasten|nicht interessant)")
 SPRACHEN = {"deu": "Deutsch", "eng": "Englisch"}
 
 
@@ -292,13 +293,14 @@ class Vortraege:
         os.replace(tmp, pfad)
         zahl = {w: sum(1 for x in entschieden.values() if x == w) for w in ZEICHEN.values()}
         log(f"Fundliste: {len(zeigen)} offen gezeigt, übernommen {zahl['lesesaal']} Lesesaal, "
-            f"{zahl['zettelkasten']} Zettelkasten, {zahl['nein']} nein")
+            f"{zahl['beides']} beides, {zahl['zettelkasten']} Zettelkasten, {zahl['nein']} nein")
 
     @staticmethod
     def auswahl(text, nach_id):
-        """Entscheidungen aus der Notiz: Haken am Fund heißt Lesesaal, Haken bei „lieber Zettelkasten“
-        Zettelkasten-Vault, Haken bei „nicht interessant“ nein. Ein Buchstabe z oder n im Kästchen
-        des Fundes gilt wie die Unterpunkte."""
+        """Entscheidungen aus der Notiz: Haken am Fund heißt Lesesaal, Haken bei „auch in den Zettelkasten“
+        zusätzlich Zettelkasten-Vault (beides), nur dieser Haken Zettelkasten-Vault allein, Haken bei
+        „nicht interessant“ nein. Ein Buchstabe z oder n im Kästchen des Fundes gilt wie die Unterpunkte,
+        „lieber Zettelkasten“ wie „auch in den Zettelkasten“ (frühere Beschriftung)."""
         haken = {}
         aktuell = None
         for zeile in text.splitlines():
@@ -310,16 +312,19 @@ class Vortraege:
                 continue
             unter = UNTERPUNKT.match(zeile)
             if unter and aktuell and unter.group(1).lower() != " ":
-                haken[aktuell][unter.group(2)] = True
+                haken[aktuell]["nein" if unter.group(2) == "nicht interessant" else "zettelkasten"] = True
             elif not zeile.startswith((" ", "\t")):
                 aktuell = None
         entschieden = {}
         for guid, h in haken.items():
-            if h.get("nicht interessant") or h["fund"] == "n":
+            fund = h["fund"] not in (" ", "", "n", "z")
+            if h.get("nein") or h["fund"] == "n":
                 entschieden[guid] = "nein"
-            elif h.get("lieber Zettelkasten") or h["fund"] == "z":
+            elif (h.get("zettelkasten") or h["fund"] == "z") and fund:
+                entschieden[guid] = "beides"
+            elif h.get("zettelkasten") or h["fund"] == "z":
                 entschieden[guid] = "zettelkasten"
-            elif h["fund"] not in (" ", ""):
+            elif fund:
                 entschieden[guid] = "lesesaal"
         return entschieden
 
@@ -333,7 +338,7 @@ class Vortraege:
             "> | Haken bei | heißt |",
             "> |---|---|",
             "> | dem Fund | auswerten, Notiz in den Lesesaal |",
-            "> | lieber Zettelkasten | auswerten, Notiz in den Zettelkasten-Vault |",
+            "> | auch in den Zettelkasten | Notiz zusätzlich in den Zettelkasten-Vault, ohne Haken am Fund nur dorthin |",
             "> | nicht interessant | nicht auswerten |",
             "> | nichts | bleibt stehen, bis Du entscheidest |",
             ">",
@@ -352,7 +357,7 @@ class Vortraege:
             personen = ", ".join(v.get("personen", [])[:3])
             zeilen.append(f"- [ ] **{titel}**{' · ' + personen if personen else ''} ({angaben}) · "
                           f"Relevanz {v['relevanz']}: {v.get('grund', '')} [ansehen]({v['link']}) `id:{g[:8]}`")
-            zeilen.append("\t- [ ] lieber Zettelkasten")
+            zeilen.append("\t- [ ] auch in den Zettelkasten")
             zeilen.append("\t- [ ] nicht interessant")
         if not zeilen:
             zeilen.append("Noch keine Funde. Die Sichtung läuft über den Dirigenten.")
