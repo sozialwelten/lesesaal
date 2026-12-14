@@ -64,6 +64,8 @@ def feed_adresse(quelle):
 
 
 def lies_feed(quelle):
+    if quelle.get("typ") == "vortraege":
+        return lies_vortraege(quelle)
     if quelle.get("typ") == "youtube":
         return lies_youtube(quelle)
     if quelle.get("typ") == "tiktok":
@@ -86,6 +88,54 @@ def lies_feed(quelle):
             "seite": eintrag.get("link", ""),
         })
     return folgen
+
+
+VORTRAG_ZIELE = ("lesesaal", "beides")  # „zettelkasten“ ist vorläufig zurückgestellt
+SPRACHCODES = {"deu": "de", "eng": "en"}
+
+
+def lies_vortraege(quelle):
+    """Ausgewählte Vorträge aus dem Bestand von vortraege.py, Entscheidung lesesaal oder beides.
+
+    Der Zettelkasten-Vault als Ziel ist vorläufig zurückgestellt: „beides“ zählt wie Lesesaal,
+    „zettelkasten“ bleibt liegen. Die Aufzeichnung sucht erst lade() über die API des Vortrags.
+    Konferenz und Vortragende gehen über schreibe_meta() in die Metadaten der Folge."""
+    bestand = json.loads(Path(quelle["bestand"]).read_text(encoding="utf-8"))
+    folgen = []
+    for guid, v in bestand.items():
+        if v.get("entscheidung") not in VORTRAG_ZIELE or not v.get("api"):
+            continue
+        folgen.append({
+            "titel": v["titel"],
+            "datum": v.get("datum", ""),
+            "dauer": str(int(v.get("minuten") or 0) * 60),
+            "bytes": 0,
+            "url": "",
+            "seite": v.get("link", ""),
+            "api": v["api"],
+            "guid": guid,
+            "sprache": SPRACHCODES.get(v.get("sprache", ""), ""),
+            "originalsprache": v.get("sprache", ""),
+            "quelle_name": v.get("konferenz", ""),
+            "personen": v.get("personen", []),
+            "ziel": v["entscheidung"],
+            "einheit": "Vortrag",
+        })
+    return folgen
+
+
+def aufzeichnung(folge):
+    """Adresse der Aufzeichnung eines Vortrags bei media.ccc.de: MP3 in der Originalsprache,
+    sonst Opus, sonst das kleinste MP4."""
+    antwort = requests.get(folge["api"], timeout=60, headers={"User-Agent": KENNUNG_PROGRAMM})
+    antwort.raise_for_status()
+    aufnahmen = antwort.json().get("recordings", [])
+    for art in ("audio/mpeg", "audio/opus", "video/mp4"):
+        passend = [r for r in aufnahmen if (r.get("mime_type") or "").startswith(art) and r.get("recording_url")]
+        if passend:
+            gleiche_sprache = [r for r in passend if r.get("language") == folge.get("originalsprache")]
+            return min(gleiche_sprache or passend, key=lambda r: r.get("size") or 0)["recording_url"]
+    raise RuntimeError("keine Aufzeichnung mit Ton bei media.ccc.de")
 
 
 def lies_youtube(quelle):
@@ -206,6 +256,8 @@ def dateiname(folge):
 
 
 def lade(folge, ziel, quelle=None):
+    if folge.get("api"):
+        folge = dict(folge, url=aufzeichnung(folge))
     if folge.get("video"):
         return lade_video(folge, ziel, quelle or {})
     ziel.parent.mkdir(parents=True, exist_ok=True)
@@ -261,9 +313,9 @@ def schreibe_meta(folge, quelle, ziel):
     meta = dict(folge)
     meta.update({
         "quelle": quelle["kennung"],
-        "quelle_name": quelle["name"],
+        "quelle_name": folge.get("quelle_name") or quelle["name"],
         "zweck": quelle["zweck"],
-        "sprache": quelle.get("sprache", ""),
+        "sprache": folge.get("sprache") or quelle.get("sprache", ""),
     })
     pfad = ziel.with_name(ziel.stem + ".meta.json")
     pfad.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")

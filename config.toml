@@ -253,3 +253,21 @@ stichworte = ['geld', 'finanz', 'vereins', 'vereine\b', 'verein\b', 'gemeinnütz
               'money', 'funding', 'fundrais', 'donat', 'tax(es|ation)?\b', 'cooperative', 'co-op\b', 'non-?profit',
               'payment', 'econom', 'accounting', 'sustainab', 'volunteer', 'ngos?\b', 'grants?\b', 'patreon',
               'liberapay', 'open ?collective']
+
+[noscribe]
+ordner = "/home/apollon/opt/noScribe"
+modell = "precise"
+sprecher = "auto"
+fuellwoerter = false
+
+[[quelle]]
+kennung = "vortraege"
+name = "Vorträge"
+typ = "vortraege"
+bestand = "/mnt/daten/lesesaal/vortraege/bestand.json"
+zweck = "vortrag"
+format = "vortrag"
+transkription = "noscribe"
+rueckstand = "alles"
+vorrang = true
+sprunglink = "#t={sekunden}"

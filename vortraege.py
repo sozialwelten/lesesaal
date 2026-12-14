@@ -26,10 +26,11 @@ finanzpresse.py.
 
 Fundliste: Die Notiz [vortraege] fundliste im Vault zeigt höchstens [vortraege] offen_hoechstens offene
 Funde ab Relevanz [vortraege] fundliste_ab, die besten zuerst. Jeder Fund hat ein Kästchen und darunter
-zwei: „auch in den Zettelkasten“ und „nicht interessant“. Haken am Fund heißt auswerten für den Lesesaal,
-dazu „auch in den Zettelkasten“ zusätzlich eine Notiz im Zettelkasten-Vault (beides), nur dieser Haken
-allein den Zettelkasten-Vault, Haken bei „nicht interessant“ nein. So reicht Antippen, auch in der
-Leseansicht. Entschiedene Funde verschwinden aus der Liste, ihre Entscheidung
+eines für „nicht interessant“. Haken am Fund heißt auswerten für den Lesesaal, Haken bei „nicht
+interessant“ nein. So reicht Antippen, auch in der Leseansicht. Der Zettelkasten-Vault ist als Ziel
+vorläufig zurückgestellt: Haken bei „auch in den Zettelkasten“ aus älteren Fassungen der Liste werden
+noch gelesen (Entscheidung „beides“ oder „zettelkasten“), die Auswertung behandelt „beides“ wie Lesesaal
+und lässt „zettelkasten“ liegen. Entschiedene Funde verschwinden aus der Liste, ihre Entscheidung
 steht in DATEN/vortraege/bestand.json. Aus leeren Kästchen oder einer fehlenden Zeile folgt nichts: Der Fund bleibt offen und steht beim nächsten Durchgang wieder da. Die Notiz
 wird nur geschrieben, wenn sie sich seit dem Lesen nicht verändert hat.
 """
@@ -338,7 +339,6 @@ class Vortraege:
             "> | Haken bei | heißt |",
             "> |---|---|",
             "> | dem Fund | auswerten, Notiz in den Lesesaal |",
-            "> | auch in den Zettelkasten | Notiz zusätzlich in den Zettelkasten-Vault, ohne Haken am Fund nur dorthin |",
             "> | nicht interessant | nicht auswerten |",
             "> | nichts | bleibt stehen, bis Du entscheidest |",
             ">",
@@ -357,7 +357,6 @@ class Vortraege:
             personen = ", ".join(v.get("personen", [])[:3])
             zeilen.append(f"- [ ] **{titel}**{' · ' + personen if personen else ''} ({angaben}) · "
                           f"Relevanz {v['relevanz']}: {v.get('grund', '')} [ansehen]({v['link']}) `id:{g[:8]}`")
-            zeilen.append("\t- [ ] auch in den Zettelkasten")
             zeilen.append("\t- [ ] nicht interessant")
         if not zeilen:
             zeilen.append("Noch keine Funde. Die Sichtung läuft über den Dirigenten.")

@@ -53,6 +53,10 @@ Zuerst kommen die Quellen mit begrenztem Rückstand, neueste zuerst, danach die 
 Folge an auf. Bei Quellen mit Vorauswahl entscheidet das Modell auch rückwirkend, außer bei
 „alles“.
 
+Vorträge: Eine Quelle mit `typ = "vortraege"` liest die Vorträge, die in der Fundliste ausgewählt
+wurden (vortraege.py, Datei `bestand`). Sie kommen nur in die Aufarbeitung. Mit `vorrang = true` stehen
+sie dort vor den Quellen mit „alles“.
+
 Stufen je Folge: gefunden, geladen, transkribiert, ausgewertet, veroeffentlicht, ohne_funde.
 Der Stand liegt in DATEN/stand.json. Ein neuer Lauf macht dort weiter, wo der letzte aufhörte.
 Nach `fehlversuche` Fehlern bleibt eine Folge liegen, bis ihr Zähler in stand.json
@@ -115,6 +119,28 @@ VORGABEN = {
 
 def log(text):
     print(f"{datetime.now():%H:%M:%S} {text}", flush=True)
+
+
+def nachkommen(pid):
+    kinder = []
+    for aufgabe in Path(f"/proc/{pid}/task").glob("*"):
+        try:
+            kinder += [int(k) for k in (aufgabe / "children").read_text().split()]
+        except OSError:
+            pass
+    return [n for k in kinder for n in [k, *nachkommen(k)]]
+
+
+def signal_an_alle(prozess, sig):
+    """Anhalten und Fortsetzen auch für Kindprozesse, etwa noScribe unter transkribieren.py."""
+    pids = [prozess.pid, *nachkommen(prozess.pid)]
+    if sig == signal.SIGCONT:
+        pids.reverse()
+    for pid in pids:
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            pass
 
 
 class Betrieb:
@@ -195,7 +221,7 @@ class Betrieb:
         return folgen
 
     def archiv_reihe(self, folgen):
-        """Begrenzter Rückstand zuerst (neueste zuerst), danach Quellen mit „alles“ reihum."""
+        """Begrenzter Rückstand und Quellen mit Vorrang zuerst (neueste zuerst), danach Quellen mit „alles“ reihum."""
         gruppen = {}
         for f in folgen:
             gruppen.setdefault(f["quelle"], []).append(f)
@@ -203,7 +229,8 @@ class Betrieb:
         for kennung, liste in gruppen.items():
             quelle = self.quelle(kennung)
             liste.sort(key=lambda f: f["datum"], reverse=quelle.get("rueckstand_reihenfolge") != "alt_zuerst")
-            (alles if str(quelle.get("rueckstand")) == "alles" else begrenzt).append(liste)
+            ist_alles = str(quelle.get("rueckstand")) == "alles" and not quelle.get("vorrang")
+            (alles if ist_alles else begrenzt).append(liste)
         erst = sorted((f for liste in begrenzt for f in liste), key=lambda f: f["datum"], reverse=True)
         dann = [f for runde in zip_longest(*alles) for f in runde if f]
         return erst + dann
@@ -307,18 +334,18 @@ class Betrieb:
                 if grad is None:
                     continue
                 if not angehalten and grad >= self.einst["temperatur_pause"]:
-                    prozess.send_signal(signal.SIGSTOP)
+                    signal_an_alle(prozess, signal.SIGSTOP)
                     angehalten, beginn, hoechst = True, time.monotonic(), grad
                     log(f"  Temperaturpause: {grad} °C, Schritt angehalten bis unter {self.einst['temperatur_weiter']} °C")
                 elif angehalten:
                     hoechst = max(hoechst, grad)
                     if grad < self.einst["temperatur_weiter"]:
-                        prozess.send_signal(signal.SIGCONT)
+                        signal_an_alle(prozess, signal.SIGCONT)
                         angehalten = False
                         self.notiere_pause(beginn, hoechst)
         finally:
             if angehalten and prozess.poll() is None:
-                prozess.send_signal(signal.SIGCONT)
+                signal_an_alle(prozess, signal.SIGCONT)
         return prozess.returncode
 
     # Ollama
@@ -361,7 +388,8 @@ class Betrieb:
         einmal versucht; erst wenn er dann auch scheitert, ist es ein Fehler im Bericht."""
         log("Feeds abfragen")
         quellen = [q for q in self.konf["quelle"]
-                   if q.get("typ", "podcast") in ("podcast", "youtube", "tiktok") and q.get("aktiv", True) is not False]
+                   if q.get("typ", "podcast") in ("podcast", "youtube", "tiktok", "vortraege")
+                   and q.get("aktiv", True) is not False]
         nochmal = []
         for quelle in quellen:
             try:
@@ -389,6 +417,14 @@ class Betrieb:
 
     def feed_eintragen(self, quelle, folgen):
         """Neue Folgen eines gelesenen Feeds in den Stand eintragen, ältere für die Aufarbeitung."""
+        if quelle.get("typ") == "vortraege":
+            # Ausgewählte Aufzeichnungen, oft Jahre alt: nur Aufarbeitung, kein Thread
+            try:
+                self.archiv_finden(quelle, folgen)
+            except (SystemExit, Exception) as fehler:  # noqa: BLE001
+                self.fehler.append(f"Aufarbeitung {quelle['kennung']}: {fehler}")
+                log(f"  FEHLER bei der Aufarbeitung von {quelle['kennung']}: {fehler}")
+            return
         ausschluss = [w.lower() for w in quelle.get("ohne_titel_mit", [])]
         folgen = [f for f in folgen if not any(w in f["titel"].lower() for w in ausschluss)]
         folgen.sort(key=lambda f: f["datum"], reverse=True)

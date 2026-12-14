@@ -13,6 +13,12 @@ Das Audio dekodiert ffmpeg aus dem System, nicht PyAV.
 Mit --stoppdatei prüft das Skript laufend, ob das Stoppsignal gesetzt ist. Dann schätzt es
 die restliche Dauer. Passt sie in --hoechstens Minuten, macht es fertig, sonst bricht es mit
 Exit-Code 3 ab. So nutzt es tagesbetrieb.py.
+
+Steht bei der Quelle `transkription = "noscribe"`, transkribiert noScribe ohne Oberfläche aus seiner
+eigenen Installation ([noscribe] ordner, mit venv). Seine WebVTT-Ausgabe wird in dasselbe Format
+umgewandelt, mit dem Sprecher je Abschnitt, wenn die Sprechererkennung einen erkannt hat. Den
+Fortschritt liest das Skript aus dem Protokoll von noScribe (~/.config/noScribe/log). Die Sprache
+kommt aus den Metadaten der Folge, sonst aus der Quelle.
 """
 
 import os
@@ -36,7 +42,11 @@ def sorge_fuer_cuda():
 sorge_fuer_cuda()
 
 import argparse  # noqa: E402
+import html  # noqa: E402
 import json  # noqa: E402
+import re  # noqa: E402
+import signal  # noqa: E402
+import tempfile  # noqa: E402
 import subprocess  # noqa: E402
 import time  # noqa: E402
 import tomllib  # noqa: E402
@@ -64,6 +74,166 @@ def lies_audio(pfad):
     return np.frombuffer(roh, np.int16).astype(np.float32) / 32768.0
 
 
+NOSCRIBE_VORGABEN = {"ordner": "~/opt/noScribe", "modell": "precise", "sprecher": "auto", "fuellwoerter": False}
+NOSCRIBE_PROTOKOLLE = Path.home() / ".config" / "noScribe" / "log"
+VTT_ZEIT = re.compile(r"^(\d+):(\d\d):(\d\d)\.(\d{3}) --> (\d+):(\d\d):(\d\d)\.(\d{3})")
+STIMME = re.compile(r"^<v ([^>]*)>")
+
+
+def lies_vtt(text):
+    """WebVTT von noScribe zu Abschnitten mit Start, Ende, Text und gegebenenfalls Sprecher."""
+    abschnitte, aktuell = [], None
+    for zeile in text.splitlines():
+        zeit = VTT_ZEIT.match(zeile.strip())
+        if zeit:
+            w = [int(x) for x in zeit.groups()]
+            aktuell = {"start": round(w[0] * 3600 + w[1] * 60 + w[2] + w[3] / 1000, 2),
+                       "ende": round(w[4] * 3600 + w[5] * 60 + w[6] + w[7] / 1000, 2), "text": ""}
+            abschnitte.append(aktuell)
+            continue
+        if aktuell is None:
+            continue
+        if not zeile.strip():
+            aktuell = None
+            continue
+        stimme = STIMME.match(zeile)
+        if stimme:
+            aktuell["sprecher"] = stimme.group(1)
+            zeile = zeile[stimme.end():]
+        zeile = html.unescape(zeile.replace("</v>", "")).strip()
+        aktuell["text"] = f"{aktuell['text']} {zeile}".strip()
+    return [a for a in abschnitte if a["text"]]
+
+
+def audio_dauer(pfad):
+    try:
+        ausgabe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                  str(pfad)], capture_output=True, text=True, timeout=60, check=True).stdout
+        return float(ausgabe.strip())
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def noscribe_stelle(seit):
+    """Letzte Stelle „start=hh:mm:ss“ im jüngsten noScribe-Protokoll, das seit dem Start geschrieben wurde."""
+    try:
+        protokolle = [p for p in NOSCRIBE_PROTOKOLLE.glob("*.log") if p.stat().st_mtime >= seit]
+        if not protokolle:
+            return None
+        text = max(protokolle, key=lambda p: p.stat().st_mtime).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    treffer = re.findall(r"start=(\d+):(\d\d):(\d\d)", text)
+    if not treffer:
+        return None
+    h, m, s = (int(x) for x in treffer[-1])
+    return h * 3600 + m * 60 + s
+
+
+def nachkommen(pid):
+    kinder = []
+    for aufgabe in Path(f"/proc/{pid}/task").glob("*"):
+        try:
+            kinder += [int(k) for k in (aufgabe / "children").read_text().split()]
+        except OSError:
+            pass
+    return [n for k in kinder for n in [k, *nachkommen(k)]]
+
+
+def beenden(prozess):
+    """noScribe samt seinen Arbeitsprozessen beenden, erst freundlich, dann hart."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for pid in [prozess.pid, *nachkommen(prozess.pid)]:
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+        try:
+            prozess.wait(timeout=15)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def mit_noscribe(konfiguration, args, audio_pfad, kennung, sprache, ziel, ziel_json, ziel_txt):
+    ns = {**NOSCRIBE_VORGABEN, **konfiguration.get("noscribe", {})}
+    ordner = Path(ns["ordner"]).expanduser()
+    python = ordner / "venv" / "bin" / "python"
+    if not python.exists():
+        print(f"noScribe nicht gefunden: {python}")
+        return 1
+    ziel.mkdir(parents=True, exist_ok=True)
+    vtt = ziel / f"{audio_pfad.stem}.noscribe.vtt"
+    vtt.unlink(missing_ok=True)
+    befehl = [str(python), "-m", "noScribe", str(audio_pfad), str(vtt), "--no-gui",
+              "--language", sprache or "auto", "--model", ns["modell"], "--speaker-detection", str(ns["sprecher"]),
+              "--no-overlapping", "--no-timestamps", "--pause", "none",
+              "--disfluencies" if ns["fuellwoerter"] else "--no-disfluencies"]
+    # Die CUDA-Bibliotheken dieser .venv (sorge_fuer_cuda) gehören nicht in die Umgebung von noScribe
+    eigene = str(Path(sys.prefix))
+    umgebung = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONHOME")}
+    umgebung["LD_LIBRARY_PATH"] = ":".join(p for p in umgebung.get("LD_LIBRARY_PATH", "").split(":")
+                                           if p and not p.startswith(eigene))
+    umgebung["PYTHONPATH"] = str(ordner)
+    dauer = audio_dauer(audio_pfad)
+    print(f"noScribe: Modell {ns['modell']}, Sprache {sprache or 'auto'}, Sprechererkennung {ns['sprecher']}, "
+          f"Dauer {zeitmarke(dauer) if dauer else 'unbekannt'}", flush=True)
+    beginn, seit = time.monotonic(), time.time()
+    with tempfile.TemporaryFile() as ausgabe:
+        prozess = subprocess.Popen(befehl, cwd=ordner, env=umgebung, stdout=ausgabe, stderr=subprocess.STDOUT)
+        naechste_meldung, fertig_machen = 300, False
+        while prozess.poll() is None:
+            time.sleep(10)
+            stelle = noscribe_stelle(seit)
+            if stelle and dauer and stelle >= naechste_meldung:
+                print(f"  {zeitmarke(stelle)} von {zeitmarke(dauer)}", flush=True)
+                naechste_meldung = (stelle // 300 + 1) * 300
+            if args.stoppdatei and not fertig_machen and args.stoppdatei.exists():
+                verstrichen = time.monotonic() - beginn
+                rest = verstrichen * (dauer - stelle) / stelle if stelle and dauer else None
+                if rest is None or rest > args.hoechstens * 60:
+                    schaetzung = f"noch etwa {rest / 60:.0f} Minuten" if rest is not None else "Rest unbekannt"
+                    print(f"Stoppsignal: {schaetzung}, Transkription wird abgebrochen.", flush=True)
+                    beenden(prozess)
+                    vtt.unlink(missing_ok=True)
+                    return ABGEBROCHEN
+                print(f"Stoppsignal: noch etwa {rest / 60:.0f} Minuten, Transkription wird fertig gemacht.", flush=True)
+                fertig_machen = True
+        laufzeit = time.monotonic() - beginn
+        if prozess.returncode != 0 or not vtt.exists():
+            ausgabe.seek(0)
+            ende = ausgabe.read().decode(errors="replace").strip().splitlines()[-5:]
+            print(f"noScribe mit Exit-Code {prozess.returncode}: {' | '.join(ende)[-500:]}")
+            vtt.unlink(missing_ok=True)
+            return 1
+    abschnitte = lies_vtt(vtt.read_text(encoding="utf-8"))
+    if not abschnitte:
+        print("noScribe hat keinen Text geliefert.")
+        return 1
+    dauer = dauer or abschnitte[-1]["ende"]
+    ergebnis = {
+        "audio": str(audio_pfad),
+        "quelle": kennung,
+        "sprache": sprache or "auto",
+        "modell": f"noScribe {ns['modell']}",
+        "dauer": round(dauer, 1),
+        "laufzeit": round(laufzeit, 1),
+        "abschnitte": abschnitte,
+    }
+    ziel_json.write_text(json.dumps(ergebnis, ensure_ascii=False, indent=1), encoding="utf-8")
+    with open(ziel_txt, "w", encoding="utf-8") as text:
+        for a in abschnitte:
+            wer = f"{a['sprecher']}: " if a.get("sprecher") else ""
+            text.write(f"[{zeitmarke(a['start'])}] {wer}{a['text']}\n")
+    vtt.unlink(missing_ok=True)
+    woerter = sum(len(a["text"].split()) for a in abschnitte)
+    sprecher = len({a["sprecher"] for a in abschnitte if a.get("sprecher")})
+    print(f"Fertig in {zeitmarke(laufzeit)}, {dauer / laufzeit:.1f}-fache Echtzeit, {woerter} Wörter, "
+          f"{len(abschnitte)} Abschnitte, {sprecher} Sprecher")
+    print(f"Gespeichert: {ziel_txt}")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Audiodatei transkribieren")
     parser.add_argument("datei", type=Path, help="Audiodatei unter DATEN/audio/<quelle>/")
@@ -81,7 +251,9 @@ def main():
         raise SystemExit(f"Datei nicht gefunden: {audio_pfad}")
     kennung = audio_pfad.parent.name
     quelle = next((q for q in konfiguration["quelle"] if q["kennung"] == kennung), {})
-    sprache = args.sprache or quelle.get("sprache") or None
+    meta_pfad = audio_pfad.with_name(audio_pfad.stem + ".meta.json")
+    meta = json.loads(meta_pfad.read_text(encoding="utf-8")) if meta_pfad.exists() else {}
+    sprache = args.sprache or meta.get("sprache") or quelle.get("sprache") or None
 
     ziel = Path(konfiguration["pfade"]["daten"]) / "transkripte" / kennung
     ziel_json = ziel / f"{audio_pfad.stem}.json"
@@ -89,6 +261,8 @@ def main():
     if ziel_json.exists() and not args.neu:
         print(f"Schon vorhanden: {ziel_json}")
         return
+    if quelle.get("transkription") == "noscribe":
+        sys.exit(mit_noscribe(konfiguration, args, audio_pfad, kennung, sprache, ziel, ziel_json, ziel_txt))
 
     beginn = time.monotonic()
     print("Dekodiere Audio ...")

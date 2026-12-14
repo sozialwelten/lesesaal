@@ -148,6 +148,27 @@ FORMATE["lernstoff"] = {
         },
     },
 }
+FORMATE["vortrag"] = {
+    "name": "Vortragsnotiz",
+    "profil": ["Tech", "Theorie", "Finanzen"],
+    "listen": {
+        "thesen": {
+            "arten": ["These", "Begriff"],
+            "was": "Thesen und Begriffe, die im Vortrag vertreten oder erklärt werden, auch in Rückfragen aus dem Publikum",
+            "pro_abschnitt": 3,
+            "hoechstens": 8,
+        },
+        "hinweise": {
+            "arten": ["Projekt", "Initiative", "Organisation", "Veranstaltung", "Termin",
+                      "Werkzeug", "Literatur"],
+            "was": "Projekte, Initiativen, Organisationen, Veranstaltungen, Termine, Werkzeuge "
+                   "und Literatur, die genannt werden, auch wenn sie nur nebenbei fallen",
+            "pro_abschnitt": 4,
+            "hoechstens": 8,
+        },
+    },
+}
+EINHEIT = {"Vortrag": "zum Vortrag"}  # sonst „zur Folge“
 OHNE_NAMEN = {"These", "Begriff", "Regel", "Methode"}
 REIHENFOLGE = ["Thesen und Begriffe", "Hinweise", "Literatur"]
 
@@ -484,7 +505,8 @@ def schreibe_notiz(pfad, meta, fmt_kennung, funde, hashtags, sprung):
         f"audio: {json.dumps(meta['url'])}",
         "---",
         "",
-        f"{fmt['name']} zur Folge [{meta['titel']}]({meta['seite']}) von {meta['quelle_name']} vom {t}.{m}.{j}.",
+        f"{fmt['name']} {EINHEIT.get(meta.get('einheit'), 'zur Folge')} [{meta['titel']}]({meta['seite']}) "
+        f"von {meta['quelle_name']} vom {t}.{m}.{j}.",
     ]
     for teil in REIHENFOLGE:
         eintraege = [f for f in funde if teil_von(f["art"]) == teil]
@@ -700,7 +722,8 @@ def main():
         # 1. Schreibweise: gleiche Hashtags bis auf Groß- und Kleinschreibung oder Umlaute
         schreibweise = {vergleichsform(t): t for t in reversed(bekannt)}
         kandidaten = []
-        for h in [PROFIL_ABSCHNITTE[meta["zweck"]]] + list(hashtags):
+        zweck_tag = [PROFIL_ABSCHNITTE[meta["zweck"]]] if meta["zweck"] in PROFIL_ABSCHNITTE else []
+        for h in zweck_tag + list(hashtags):
             h = sauberer_hashtag(str(h))
             if not h:
                 continue
