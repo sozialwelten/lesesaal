@@ -23,4 +23,10 @@ disableKinds = ["sitemap"]
   gespraech = "Gesprächsnotiz"
   finanzen = "Finanznotiz"
   lernstoff = "Lernnotiz"
+  vortrag = "Vortragsnotiz"
 meldungen = "Meldungsliste"
+
+# Name einer Quelle als Seitentitel, wenn die Notizen in quelle_name etwas anderes tragen,
+# etwa die Konferenz je Vortrag
+[params.quellennamen]
+  vortraege = "Hackerkonferenzen"

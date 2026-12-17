@@ -262,7 +262,7 @@ fuellwoerter = false
 
 [[quelle]]
 kennung = "vortraege"
-name = "Vorträge"
+name = "Hackerkonferenzen"
 typ = "vortraege"
 bestand = "/mnt/daten/lesesaal/vortraege/bestand.json"
 zweck = "vortrag"
