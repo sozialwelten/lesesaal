@@ -39,9 +39,14 @@ auf, damit ein Block des Dirigenten nicht mitten im Hochladen abgebrochen wird. 
 Frist weniger als HOCHLADEN_MINDESTENS_MINUTEN, wird gar nicht erst hochgeladen (Exit-Code 3):
 Ein ausgelassenes Hochladen holt der nächste Lauf nach, ein abgebrochenes lässt den Webspace
 bis dahin halb aktualisiert zurück.
+
+Gelesen-Haken: gelesen.php (aus seite/static) speichert auf dem Webspace, welche Notizen gelesen
+sind, in /GEHEIMER_PFAD/lesehaken.json. Das Hochladen lässt alle Dateien lesehaken.* dort stehen.
+Nach dem Hochladen holt bauen.py eine Kopie nach DATEN/lesehaken.json, als Sicherung.
 """
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -52,6 +57,7 @@ from datetime import datetime
 from pathlib import Path
 
 PROJEKT = Path(__file__).resolve().parent
+HAKEN = "lesehaken"  # Gelesen-Haken von gelesen.php auf dem Webspace, beim Hochladen ausgenommen
 HOCHLADEN_GESCHEITERT = 3
 HOCHLADEN_HOECHSTENS_MINUTEN = 20
 HOCHLADEN_MINDESTENS_MINUTEN = 5
@@ -167,7 +173,7 @@ def main():
 
     befehle = (
         "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; set net:timeout 30; set net:max-retries 3; set net:reconnect-interval-base 10; set net:reconnect-interval-max 60; set net:connection-limit 3; "
-        f"mirror --reverse --delete --only-newer --parallel=2 --verbose=1 '{wurzel}/' /; quit"
+        f"mirror --reverse --delete --only-newer --parallel=2 --verbose=1 --exclude-glob '*{HAKEN}.*' '{wurzel}/' /; quit"
     )
     umgebung = dict(os.environ, LFTP_PASSWORD=env["FTP_PASSWORT"])
     minuten = float(konfiguration.get("seite", {}).get("hochladen_hoechstens_minuten", HOCHLADEN_HOECHSTENS_MINUTEN))
@@ -183,6 +189,29 @@ def main():
                      umgebung, time.monotonic() + sekunden):
         sys.exit(HOCHLADEN_GESCHEITERT)
     print(f"Hochgeladen: {adresse}")
+    if frist is None or (frist - datetime.now()).total_seconds() > 180:
+        haken_sichern(env, geheim, daten, umgebung)
+
+
+def haken_sichern(env, geheim, daten, umgebung):
+    """Die Gelesen-Haken (gelesen.php) liegen nur auf dem Webspace. Eine Kopie nach DATEN/, damit
+    daten-sichern sie mitnimmt. Scheitert das, bleibt die vorige Kopie und das Hochladen gilt trotzdem."""
+    ziel = daten / f"{HAKEN}.json"
+    neu = ziel.with_suffix(".json.neu")
+    befehle = ("set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; "
+               f"set net:timeout 30; set net:max-retries 2; set xfer:clobber on; get '/{geheim}/{HAKEN}.json' -o '{neu}'; quit")
+    try:
+        subprocess.run(["lftp", "--env-password", "-u", env["FTP_BENUTZER"], env["FTP_HOST"], "-e", befehle],
+                       env=umgebung, capture_output=True, timeout=120)
+        haken = json.loads(neu.read_text(encoding="utf-8")) if neu.exists() else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        haken = None
+    if isinstance(haken, dict):
+        neu.replace(ziel)
+        print(f"Gelesen-Haken gesichert: {len(haken)}")
+    else:
+        neu.unlink(missing_ok=True)
+        print("Gelesen-Haken: noch keine oder nicht abrufbar, vorige Kopie bleibt")
 
 
 def hochladen(befehl, umgebung, frist):

@@ -29,6 +29,10 @@ ul.liste li { padding: .5rem 0; border-bottom: 1px solid var(--linie); }
 article li { margin-bottom: .5rem; }
 .tags a { font-size: .9rem; margin-right: .5rem; }
 #suche { margin: 1rem 0 1.5rem; }
+.haken-feld { white-space: nowrap; cursor: pointer; }
+.haken-feld.fehler::after { content: " (nicht gespeichert)"; color: var(--akzent); }
+ul.liste li.gelesen { opacity: .5; }
+body.ansicht-gelesen ul.liste li.gelesen { opacity: 1; }
 .spieler { position: sticky; bottom: 0; width: 100%; margin-top: 1rem; background: var(--hinter); }
 </style>
 </head>
@@ -37,6 +41,8 @@ article li { margin-bottom: .5rem; }
   <a class="titel" href="{{ "" | relURL }}">{{ site.Title }}</a>
   <nav>
     <a href="{{ "" | relURL }}">Neueste</a>
+    <a href="{{ "" | relURL }}?zeige=ungelesen">Ungelesen</a>
+    <a href="{{ "" | relURL }}?zeige=gelesen">Gelesen</a>
     <a href="{{ "tags/" | relURL }}">Hashtags</a>
     <a href="{{ "quelle/" | relURL }}">Quellen</a>
     <a href="{{ "termine/" | relURL }}">Termine</a>
@@ -44,5 +50,6 @@ article li { margin-bottom: .5rem; }
   </nav>
 </header>
 <main>{{ block "main" . }}{{ end }}</main>
+<script src="{{ "gelesen.js" | relURL }}"></script>
 </body>
 </html>

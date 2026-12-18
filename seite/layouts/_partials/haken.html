@@ -1,0 +1,2 @@
+{{- /* Kästchen „gelesen“ für eine Notiz. Den Stand holt und speichert das Skript in baseof.html über gelesen.php. */ -}}
+{{- with .File -}}<label class="haken-feld"><input type="checkbox" class="haken" data-notiz="{{ .ContentBaseName }}"> gelesen</label>{{- end -}}

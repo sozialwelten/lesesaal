@@ -17,9 +17,9 @@
 {{ end }}
 <ul class="liste">
 {{ range $seiten.ByDate.Reverse }}
-  <li>
+  <li{{ with .File }} data-notiz="{{ .ContentBaseName }}"{{ end }}>
     <a href="{{ .RelPermalink }}">{{ .Title }}</a><br>
-    <span class="meta">{{ .Date.Format "02.01.2006" }}{{ with .Params.quelle_name | default .Params.quelle }} · {{ . }}{{ end }}{{ with .Params.format }} · {{ index site.Params.formate . }}{{ end }}{{ with .Params.status }} · <span class="status">{{ . }}</span>{{ end }}</span>
+    <span class="meta">{{ .Date.Format "02.01.2006" }}{{ with .Params.quelle_name | default .Params.quelle }} · {{ . }}{{ end }}{{ with .Params.format }} · {{ index site.Params.formate . }}{{ end }}{{ with .Params.status }} · <span class="status">{{ . }}</span>{{ end }} · {{ partial "haken.html" . }}</span>
   </li>
 {{ end }}
 </ul>

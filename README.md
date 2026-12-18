@@ -22,6 +22,8 @@ Formate:
 
 Die Seite ist statisch (Hugo), hat eine Volltextsuche im Browser (Pagefind), Seiten pro Hashtag, Quelle und Format und RSS-Feeds. Sie liegt unter einem nicht erratbaren Pfad und ist für Suchmaschinen gesperrt: lesbar für alle, die den Link haben, aber nicht auffindbar.
 
+Jede Notiz hat ein Kästchen „gelesen“, auf ihrer Seite und in jeder Liste. Den Stand speichert das kleine Skript `seite/static/gelesen.php` auf dem Webspace in `lesehaken.json`, gemeinsam für alle Geräte und Browser; `seite/static/gelesen.js` setzt die Haken in der Seite. Die Leiste oben hat dafür „Ungelesen“ und „Gelesen“ (Neueste mit `?zeige=ungelesen` oder `?zeige=gelesen`, das geht auch auf den Seiten je Hashtag und Quelle). Gelesenes erscheint in den übrigen Listen blass. `bauen.py` lässt `lesehaken.*` beim Hochladen auf dem Webspace stehen und sichert danach eine Kopie nach `DATEN/lesehaken.json`. Der Webspace braucht dafür PHP.
+
 ## Ablauf
 
 ```
@@ -337,6 +339,7 @@ DATEN/
   logs/tagesbetrieb.log     Verlauf
   stand.json                Stufe jeder Folge
   gepostet.json             gepostete Notizen mit Link zum Thread
+  lesehaken.json            Kopie der Gelesen-Haken vom Webspace, nach jedem Hochladen
   threads.json              je Notiz die schon geposteten Beiträge und ihre Gesamtzahl
 ```
 
