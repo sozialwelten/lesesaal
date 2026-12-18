@@ -20,7 +20,7 @@ Formate:
 - **Termine:** eine Seite mit den ausgewählten Terminen der nächsten Wochen und ein Kalender zum Abonnieren.
 - **Zeitungsnotiz:** je Ausgabe einer Finanzzeitung die Themen mit Seitenzahl, getrennt nach „Finanzwissen“ und weiteren Themen nach Ressort, dazu Fachbegriffe mit Fundstelle.
 
-Die Seite ist statisch (Hugo), hat eine Volltextsuche im Browser (Pagefind), Seiten pro Hashtag, Quelle und Format und RSS-Feeds. Sie liegt unter einem nicht erratbaren Pfad und ist für Suchmaschinen gesperrt: lesbar für alle, die den Link haben, aber nicht auffindbar.
+Die Seite ist statisch (Hugo), hat eine Volltextsuche im Browser (Pagefind), Seiten pro Hashtag, Quelle und Format und einen RSS-Feed für alles. Sie liegt unter einem nicht erratbaren Pfad und ist für Suchmaschinen gesperrt: lesbar für alle, die den Link haben, aber nicht auffindbar.
 
 Jede Notiz hat ein Kästchen „gelesen“, auf ihrer Seite und in jeder Liste. Den Stand speichert das kleine Skript `seite/static/gelesen.php` auf dem Webspace in `lesehaken.json`, gemeinsam für alle Geräte und Browser; `seite/static/gelesen.js` setzt die Haken in der Seite. Die Leiste oben hat dafür „Ungelesen“ und „Gelesen“ (Neueste mit `?zeige=ungelesen` oder `?zeige=gelesen`, das geht auch auf den Seiten je Hashtag und Quelle). Gelesenes erscheint in den übrigen Listen blass. `bauen.py` lässt `lesehaken.*` beim Hochladen auf dem Webspace stehen und sichert danach eine Kopie nach `DATEN/lesehaken.json`. Der Webspace braucht dafür PHP.
 
@@ -45,7 +45,7 @@ Kalender, Feeds, Pads ─────► termine ──────────�
 7. **Bericht** als Datei und als Direktnachricht, mit den Terminen der nächsten 48 Stunden, den neuen Notizen nach Quelle gruppiert und einem Link zur Seite.
 8. **Aufarbeitung** älterer Folgen bis `archiv_bis`, siehe unten.
 
-Stufen je Folge: `gefunden`, `geladen`, `transkribiert`, `ausgewertet`, `veroeffentlicht`, `ohne_funde` oder `uebersprungen`. Der Stand liegt in `DATEN/stand.json`. Bricht ein Lauf ab, macht der nächste dort weiter. Was schon existiert, wird nicht noch einmal gemacht. Nach drei Fehlern bleibt eine Folge liegen und erscheint im Bericht. Folgen der Aufarbeitung sind im Stand mit `archiv` markiert, `--stand` zeigt sie mit einem A. Scheitert nur das Hochladen der Seite, zählt das nicht als Fehler der Folgen: Sie bleiben ausgewertet, und der nächste Lauf lädt nach. Hochgeladen werden nur Dateien, die sich seit dem letzten Bau geändert haben, zwei gleichzeitig über höchstens drei Verbindungen. Der Webspace bei All-inkl lässt von einer Adresse nur 10 gleichzeitige Verbindungen zu und weist weitere mit „530“ ab. Scheitert lftp, folgt ein zweiter Versuch, nach einer 530 nach 3 Minuten, sonst nach 1 Minute. Nach `[seite] hochladen_hoechstens_minuten` (Vorgabe 20) bricht das Hochladen ab und gilt als gescheitert.
+Stufen je Folge: `gefunden`, `geladen`, `transkribiert`, `ausgewertet`, `veroeffentlicht`, `ohne_funde` oder `uebersprungen`. Der Stand liegt in `DATEN/stand.json`. Bricht ein Lauf ab, macht der nächste dort weiter. Was schon existiert, wird nicht noch einmal gemacht. Nach drei Fehlern bleibt eine Folge liegen und erscheint im Bericht. Folgen der Aufarbeitung sind im Stand mit `archiv` markiert, `--stand` zeigt sie mit einem A. Scheitert nur das Hochladen der Seite, zählt das nicht als Fehler der Folgen: Sie bleiben ausgewertet, und der nächste Lauf lädt nach. Hochgeladen werden nur Dateien, die sich seit dem letzten Bau geändert haben. `bauen.py` merkt sie in `DATEN/seite_ausstehend.json` vor und lädt sie gezielt hoch, ohne die Ordner auf dem Webspace aufzulisten, denn das allein dauerte bei über 3.000 Ordnern fast 20 Minuten. `--alles` lädt alle Dateien neu hoch, `--vollstaendig` gleicht den ganzen Webspace mit `lftp mirror` ab. Der Webspace bei All-inkl lässt von einer Adresse nur 10 gleichzeitige Verbindungen zu und weist weitere mit „530“ ab. Scheitert lftp, folgt ein zweiter Versuch, nach einer 530 nach 3 Minuten, sonst nach 1 Minute. Nach `[seite] hochladen_hoechstens_minuten` (Vorgabe 20) bricht das Hochladen ab und gilt als gescheitert.
 
 **Netzfehler beim Lesen:** Ist ein Feed, ein Fediverse-Konto oder eine Terminquelle nicht lesbar, folgt nach einer Minute ein zweiter Versuch, gesammelt am Ende der jeweiligen Runde. Erst wenn auch er scheitert, steht der Fehler im Bericht. Ein kurzer Netzausfall, etwa beim Wechsel zwischen Kabel und WLAN, kostet so keine Folgen und keine Termine.
 
@@ -119,6 +119,8 @@ Jede Notiz hat zuerst den Status „ungeprüft“. Nach dem Abgleich mit dem Ori
 | `tagesbetrieb.py` | alle Schritte für alle Quellen, mit Stand, Stopp, Temperatur, Bericht |
 | `pruefen.py` | Status einer Notiz auf „geprüft“ setzen, committen, hochladen |
 | `config.toml` | Pfade, Modell, Whisper, Quellen, Tagesbetrieb, Fedi (Abschnitt `[szene]`), Termine, Finanzpresse, Adresse der Seite |
+| `config.lokal.toml` | optional, nicht im Repository: persönliche Pfade, ergänzt und überschreibt `config.toml` |
+| `einstellungen.py` | liest `config.toml` und `config.lokal.toml` zusammen |
 | `seite/` | Hugo-Konfiguration und Vorlagen |
 | `requirements.txt` | Python-Pakete |
 
@@ -166,6 +168,14 @@ Im Notizen-Repository:
 Zeilen mit `#` sind in allen drei Listen Kommentare.
 
 ## Konfiguration
+
+Alle Skripte lesen die Einstellungen über `einstellungen.py`: erst `config.toml`, darüber die optionale `config.lokal.toml` neben ihr. Dort stehen Einstellungen, die nicht ins Repository gehören, etwa Pfade zu persönlichen Ordnern. Die Datei steht in der `.gitignore`. Ihre Abschnitte ergänzen die der `config.toml`, gleiche Schlüssel überschreiben sie, auch in Unterabschnitten. Ein Beispiel:
+
+```toml
+[finanzpresse]
+ablage = "/home/NAME/Cloud/Presse"
+mitschriften = "/home/NAME/Cloud/Vault/Mitschriften"
+```
 
 Eine Podcast-Quelle in `config.toml`:
 
@@ -243,14 +253,14 @@ Die Finanzpresse:
 [finanzpresse]
 aktiv = true
 eingang = "/home/NAME/Downloads"
-ablage = "/home/NAME/Nextcloud/Presse"       # Ordner für die PDFs, nur in der eigenen Infrastruktur
+ablage = "/home/NAME/Cloud/Presse"       # Ordner für die PDFs, nur in der eigenen Infrastruktur, am besten in config.lokal.toml
 zettel_konto = "konto"                  # Begriffe als Zettel über zettel-posten, leer schaltet ab
 glossar_je_ausgabe = 4                  # Begriffe aus den Mitschriften je Ausgabe
 neue_je_ausgabe = 3                     # vom Modell gefundene Begriffe mit Wikipedia-Artikel je Ausgabe
 themen_hoechstens = 12                  # weitere Themen in der Notiz, nach Relevanz
 themen_je_ressort = 3                   # davon höchstens so viele aus einem Ressort
 wiederholung_tage = 28
-mitschriften = "/pfad/zu/den/Mitschriften"   # optional, ohne kein Glossar
+mitschriften = "/pfad/zu/den/Mitschriften"   # optional, ohne kein Glossar, am besten in config.lokal.toml
 mitschriften_muster = "_(Finanzmanagement|KLR)_"
 faecher = ["Finanzmanagement", "Kosten- und Leistungsrechnung", "Jahresabschluss", "Steuern"]
 ressorts_aus = ["Inhalt", "Literatur", "Kunstmarkt"]
@@ -340,6 +350,7 @@ DATEN/
   stand.json                Stufe jeder Folge
   gepostet.json             gepostete Notizen mit Link zum Thread
   lesehaken.json            Kopie der Gelesen-Haken vom Webspace, nach jedem Hochladen
+  seite_ausstehend.json     geänderte und gelöschte Dateien der Seite, die noch hochzuladen sind
   threads.json              je Notiz die schon geposteten Beiträge und ihre Gesamtzahl
 ```
 
@@ -356,9 +367,9 @@ DATEN/
 
 Das Modell aus `[ollama]` bewertet je Anfrage 15 Vorträge gegen das ganze Interessenprofil, mit Relevanz 1 bis 5 und einem Satz Begründung. Zuerst kommen Vorträge, bei denen eines der `[vortraege] stichworte` am Wortanfang in Titel, Untertitel oder Schlagworten steht, danach alle übrigen, jeweils die neuesten zuerst. Die Beschreibung zählt für die Reihenfolge nicht, weil dort Textbausteine wie Lizenz- und Förderhinweise stehen. Eine Anfrage dauert etwa 70 Sekunden. Sperre, Stoppsignal und Temperaturpause wie bei der Finanzpresse. Ist die Zeit um, endet das Programm mit Exit-Code 0, beim Stoppsignal mit 3, bei belegter Sperre mit 5. Im Dirigenten läuft das als Aufgabe `sichtung`.
 
-Die Funde ab Relevanz `[vortraege] fundliste_ab` stehen in der Notiz `[vortraege] fundliste` im Vault, höchstens `offen_hoechstens` auf einmal, die besten zuerst. Jeder Fund hat ein Kästchen und darunter eines für „nicht interessant“. Eine Legende oben in der Notiz erklärt sie. Haken am Fund heißt auswerten mit Notiz im Lesesaal, Haken bei „nicht interessant“ heißt nicht auswerten. So reicht Antippen, auch in der Leseansicht von Obsidian. Ohne Haken bleibt ein Fund stehen. Aus einer fehlenden Zeile folgt nichts, der Fund steht beim nächsten Durchgang wieder da. Entschiedene Funde verschwinden aus der Liste, die Entscheidung steht in `DATEN/vortraege/bestand.json`. Die Notiz wird nur geschrieben, wenn sie sich seit dem Lesen nicht verändert hat. `vortraege.py pflegen` übernimmt die Auswahl ohne Grafikkarte, der Dirigent ruft es bei jedem Blick nach neuer Arbeit auf.
+Bis 18.12.2026 wurde über eine Fundliste ausgewählt: Die Funde ab Relevanz `[vortraege] fundliste_ab` standen in der Notiz `[vortraege] fundliste` im Vault, höchstens `offen_hoechstens` auf einmal, die besten zuerst. Jeder Fund hat ein Kästchen und darunter eines für „nicht interessant“. Eine Legende oben in der Notiz erklärt sie. Haken am Fund heißt auswerten mit Notiz im Lesesaal, Haken bei „nicht interessant“ heißt nicht auswerten. So reicht Antippen, auch in der Leseansicht von Obsidian. Ohne Haken bleibt ein Fund stehen. Aus einer fehlenden Zeile folgt nichts, der Fund steht beim nächsten Durchgang wieder da. Entschiedene Funde verschwinden aus der Liste, die Entscheidung steht in `DATEN/vortraege/bestand.json`. Die Notiz wird nur geschrieben, wenn sie sich seit dem Lesen nicht verändert hat. `vortraege.py pflegen` übernimmt die Auswahl ohne Grafikkarte, der Dirigent ruft es bei jedem Blick nach neuer Arbeit auf.
 
-Die ausgewählten Vorträge liest die Quelle `vortraege` (`typ = "vortraege"`) aus dem Bestand. Sie laufen durch die Aufarbeitung, mit `vorrang = true` vor den Quellen mit „alles“: Die MP3 in der Originalsprache kommt über die API von media.ccc.de, noScribe transkribiert ohne Oberfläche (`transkription = "noscribe"`, Einstellungen unter `[noscribe]`), die Auswertung schreibt eine Vortragsnotiz, deren Zeitmarken auf die Seite bei media.ccc.de springen. Der Zettelkasten-Vault als Ziel ist vorläufig zurückgestellt: „beides“ zählt wie Lesesaal, „zettelkasten“ bleibt liegen.
+Seitdem ist `[vortraege] fundliste` leer, und die Quelle `vortraege` (`typ = "vortraege"`) nimmt aus dem Bestand alle Vorträge ab Relevanz `auswerten_ab` (5), außer denen mit „nein“, dazu die früher ausgewählten. Sie laufen durch die Aufarbeitung, mit `vorrang = true` vor den Quellen mit „alles“: Die MP3 in der Originalsprache kommt über die API von media.ccc.de, noScribe transkribiert ohne Oberfläche (`transkription = "noscribe"`, Einstellungen unter `[noscribe]`), die Auswertung schreibt eine Vortragsnotiz, deren Zeitmarken auf die Seite bei media.ccc.de springen. Der Zettelkasten-Vault als Ziel ist vorläufig zurückgestellt: „beides“ zählt wie Lesesaal, „zettelkasten“ bleibt liegen.
 
 ## Lizenz
 

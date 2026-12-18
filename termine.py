@@ -44,7 +44,6 @@ import hashlib
 import html
 import json
 import re
-import tomllib
 import urllib.request
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -55,7 +54,8 @@ import feedparser
 import icalendar
 import recurring_ical_events
 
-from auswerten import PROJEKT, frage_modell, profil_auszug
+from einstellungen import lade_konfiguration
+from auswerten import frage_modell, profil_auszug
 
 BERLIN = ZoneInfo("Europe/Berlin")
 KENNUNG_PROGRAMM = "lesesaal/0.1"
@@ -398,8 +398,7 @@ def main():
     parser.add_argument("--aus", metavar="MUSTER", help="passende Reihen künftig weglassen")
     args = parser.parse_args()
 
-    with open(PROJEKT / "config.toml", "rb") as datei:
-        konfiguration = tomllib.load(datei)
+    konfiguration = lade_konfiguration()
     einst = {"tage": 28, **konfiguration.get("termine", {})}
     notizen = Path(konfiguration["pfade"]["notizen"])
     ordner = Path(konfiguration["pfade"]["daten"]) / "termine"

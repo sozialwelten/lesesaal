@@ -17,8 +17,9 @@ import fcntl
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
+
+from einstellungen import lade_konfiguration
 
 PROJEKT = Path(__file__).resolve().parent
 
@@ -29,8 +30,7 @@ def main():
     parser.add_argument("--zurueck", action="store_true", help="wieder auf „ungeprüft“ setzen")
     args = parser.parse_args()
 
-    with open(PROJEKT / "config.toml", "rb") as datei:
-        konfiguration = tomllib.load(datei)
+    konfiguration = lade_konfiguration()
     repo = Path(konfiguration["pfade"]["notizen"])
     ordner = repo / "inhalt" / "notizen"
     treffer = sorted(p for p in ordner.glob("*.md") if args.suche.lower() in p.stem.lower())

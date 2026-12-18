@@ -86,13 +86,13 @@ import shutil
 import subprocess
 import sys
 import time
-import tomllib
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import requests
 
+from einstellungen import lade_konfiguration
 from auswerten import (PROJEKT, bericht, frage_modell, gleiche_an, profil_auszug, sauberer_hashtag,
                        vergib_hashtags, vergleichsform, vorhandene_hashtags, woerter, zu_voll)
 from bauen import HOCHLADEN_GESCHEITERT, lies_env
@@ -1320,8 +1320,7 @@ def main():
                              "gespeicherten Antworten des Modells bleiben und werden wiederverwendet")
     args = parser.parse_args()
 
-    with open(PROJEKT / "config.toml", "rb") as datei:
-        konf = tomllib.load(datei)
+    konf = lade_konfiguration()
     fp = Finanzpresse(konf)
     if not fp.zeitungen:
         raise SystemExit("Keine Zeitung in [[finanzpresse.zeitung]] der config.toml.")

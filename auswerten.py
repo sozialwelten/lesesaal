@@ -41,11 +41,12 @@ import json
 import sys
 import re
 import time
-import tomllib
 from collections import Counter
 from pathlib import Path
 
 import requests
+
+from einstellungen import lade_konfiguration
 
 PROJEKT = Path(__file__).resolve().parent
 WOERTER_PRO_ABSCHNITT = 1800
@@ -586,8 +587,7 @@ def main():
     parser.add_argument("--hoechstens", type=float, default=10, help="Minuten, die nach dem Stoppsignal noch erlaubt sind")
     args = parser.parse_args()
 
-    with open(PROJEKT / "config.toml", "rb") as datei:
-        konfiguration = tomllib.load(datei)
+    konfiguration = lade_konfiguration()
 
     transkript = json.loads(args.transkript.read_text(encoding="utf-8"))
     audio = Path(transkript["audio"])

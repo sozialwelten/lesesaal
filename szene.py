@@ -30,7 +30,6 @@ import itertools
 import json
 import re
 import time
-import tomllib
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -38,7 +37,8 @@ from pathlib import Path
 
 import feedparser
 
-from auswerten import (PROJEKT, frage_modell, gleiche_an, profil_auszug, sauberer_hashtag, vergib_hashtags,
+from einstellungen import lade_konfiguration
+from auswerten import (frage_modell, gleiche_an, profil_auszug, sauberer_hashtag, vergib_hashtags,
                        vergleichsform, vorhandene_hashtags)
 
 KENNUNG_PROGRAMM = "lesesaal/0.1"
@@ -288,8 +288,7 @@ def main():
     parser.add_argument("--tage", type=int, default=2, help="wie weit zurück beim ersten Mal")
     args = parser.parse_args()
 
-    with open(PROJEKT / "config.toml", "rb") as datei:
-        konfiguration = tomllib.load(datei)
+    konfiguration = lade_konfiguration()
     notizen = Path(konfiguration["pfade"]["notizen"])
     ordner = Path(konfiguration["pfade"]["daten"]) / "szene"
     ordner.mkdir(parents=True, exist_ok=True)

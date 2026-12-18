@@ -214,14 +214,14 @@ ohne_titel_mit = ["#ad"]
 [finanzpresse]
 aktiv = true
 eingang = "/home/apollon/Downloads"                     # hier legt der Browser die PDFs ab
-ablage = "/home/apollon/Nextcloud/Wolkenstadt/Dokumente/Arbeitsorganisation/Weiterbildung/Bilanzbuchhalter/Finanzpresse"
+# ablage: Ordner für die PDFs, nur in der eigenen Infrastruktur; steht in config.lokal.toml, leer heißt DATEN/finanzpresse/<kennung>
 zettel_konto = "hotelfachwesen"                         # Begriffe als Zettel in dieses Konto, nur für Follower; leer schaltet ab
 glossar_je_ausgabe = 4                                  # Begriffe aus den eigenen Mitschriften je Ausgabe
 neue_je_ausgabe = 3                                     # neue Begriffe vom Modell je Ausgabe
 themen_hoechstens = 12                                  # weitere Themen in der Notiz, nach Relevanz
 themen_je_ressort = 3                                   # davon höchstens so viele aus einem Ressort
 wiederholung_tage = 28                                  # derselbe Begriff frühestens nach so vielen Tagen wieder
-mitschriften = "/home/apollon/Nextcloud/Wolkenstadt/Dokumente/Arbeitsorganisation/Obsidian_Vault/Steuerfach"
+# mitschriften: Ordner mit den eigenen Mitschriften für das Glossar; steht in config.lokal.toml
 mitschriften_muster = "_(Finanzmanagement|KLR)_"        # welche Mitschriften ins Glossar kommen (Dateiname)
 faecher = ["Finanzmanagement", "Kosten- und Leistungsrechnung", "Jahresabschluss", "Steuern"]
 ressorts_aus = ["Inhalt", "Literatur", "Kunstmarkt"]    # dazu immer die Titelseite
@@ -238,8 +238,9 @@ muster = "HB_HEFTE_HB_*.pdf"                            # Ganzausgabe von Genios
 fusszeile = "#Finanzpresse #Handelsblatt #Fachbegriff #Bilanzbuchhalter"
 
 [vortraege]
-# Vorträge von media.ccc.de sichten (vortraege.py), Auswahl über eine Notiz im Vault
-fundliste = "/home/apollon/Nextcloud/Wolkenstadt/Dokumente/Arbeitsorganisation/Obsidian_Vault/Assistenz/Projekte/Vorträge Fundliste.md"
+# Vorträge von media.ccc.de sichten (vortraege.py). Ausgewertet wird automatisch ab Relevanz
+# auswerten_ab der Quelle vortraege; die Fundliste im Vault ist seit 18.12.2026 abgeschaltet
+fundliste = ""
 sprachen = ["deu", "eng"]       # Originalsprache laut media.ccc.de
 je_anfrage = 15                 # so viele Vorträge bewertet das Modell auf einmal
 fundliste_ab = 4                # ab dieser Relevanz kommt ein Vortrag in die Fundliste
@@ -270,4 +271,5 @@ format = "vortrag"
 transkription = "noscribe"
 rueckstand = "alles"
 vorrang = true
+auswerten_ab = 5   # alle Vorträge ab dieser Relevanz, außer „nein“ aus der früheren Fundliste
 sprunglink = "#t={sekunden}"

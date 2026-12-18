@@ -49,10 +49,11 @@ import signal  # noqa: E402
 import tempfile  # noqa: E402
 import subprocess  # noqa: E402
 import time  # noqa: E402
-import tomllib  # noqa: E402
 
 import numpy as np  # noqa: E402
 from faster_whisper import WhisperModel  # noqa: E402
+
+from einstellungen import lade_konfiguration  # noqa: E402
 
 PROJEKT = Path(__file__).resolve().parent
 ABTASTRATE = 16000
@@ -243,8 +244,7 @@ def main():
     parser.add_argument("--hoechstens", type=float, default=10, help="Minuten, die nach dem Stoppsignal noch erlaubt sind")
     args = parser.parse_args()
 
-    with open(PROJEKT / "config.toml", "rb") as datei:
-        konfiguration = tomllib.load(datei)
+    konfiguration = lade_konfiguration()
 
     audio_pfad = args.datei.resolve()
     if not audio_pfad.exists():

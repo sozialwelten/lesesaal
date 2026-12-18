@@ -16,7 +16,7 @@ disableKinds = ["sitemap"]
   home = ["html", "rss"]
   section = ["html"]
   taxonomy = ["html"]
-  term = ["html", "rss"]
+  term = ["html"]  # keine Feeds je Hashtag, Quelle oder Format: halbiert die Dateien
 
 [params.formate]
   tech = "Tech-Radar"

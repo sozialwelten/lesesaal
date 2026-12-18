@@ -12,9 +12,9 @@ danach endet das Skript mit Exit-Code 4.
 
 import argparse
 import sys
-import tomllib
 
-from bauen import PROJEKT, lies_env
+from einstellungen import lade_konfiguration
+from bauen import lies_env
 from mastodon_api import VORUEBERGEHEND, Voruebergehend, anfrage
 
 
@@ -26,8 +26,7 @@ def main():
     text = sys.stdin.read().strip()
     if not text:
         raise SystemExit("Kein Text auf der Standardeingabe.")
-    with open(PROJEKT / "config.toml", "rb") as datei:
-        an = tomllib.load(datei).get("betrieb", {}).get("bericht_an", "sozialwelten")
+    an = lade_konfiguration().get("betrieb", {}).get("bericht_an", "sozialwelten")
     text = f"@{an} {text}"
     if len(text) > 490:
         text = text[:488].rstrip() + " …"

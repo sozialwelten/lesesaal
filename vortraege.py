@@ -50,7 +50,7 @@ from pathlib import Path
 import requests
 
 from auswerten import frage_modell, profil_auszug
-from holen import lade_konfiguration
+from einstellungen import lade_konfiguration
 
 API = "https://api.media.ccc.de/public"
 ABGEBROCHEN = 3

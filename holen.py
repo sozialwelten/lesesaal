@@ -26,19 +26,15 @@ import json
 import re
 import subprocess
 import time
-import tomllib
 from pathlib import Path
 
 import feedparser
 import requests
 
+from einstellungen import lade_konfiguration
+
 PROJEKT = Path(__file__).resolve().parent
 KENNUNG_PROGRAMM = "lesesaal/0.1"
-
-
-def lade_konfiguration():
-    with open(PROJEKT / "config.toml", "rb") as datei:
-        return tomllib.load(datei)
 
 
 def finde_quelle(konfiguration, kennung):
@@ -95,15 +91,20 @@ SPRACHCODES = {"deu": "de", "eng": "en"}
 
 
 def lies_vortraege(quelle):
-    """Ausgewählte Vorträge aus dem Bestand von vortraege.py, Entscheidung lesesaal oder beides.
+    """Vorträge aus dem Bestand von vortraege.py: alle mit einer Relevanz ab `auswerten_ab` der Quelle,
+    außer denen mit der Entscheidung „nein“, dazu alle mit der Entscheidung lesesaal oder beides.
 
-    Der Zettelkasten-Vault als Ziel ist vorläufig zurückgestellt: „beides“ zählt wie Lesesaal,
-    „zettelkasten“ bleibt liegen. Die Aufzeichnung sucht erst lade() über die API des Vortrags.
-    Konferenz und Vortragende gehen über schreibe_meta() in die Metadaten der Folge."""
+    Die Entscheidungen stammen aus der früheren Fundliste. Der Zettelkasten-Vault als Ziel ist
+    vorläufig zurückgestellt: „beides“ zählt wie Lesesaal, „zettelkasten“ bleibt liegen. Die
+    Aufzeichnung sucht erst lade() über die API des Vortrags. Konferenz und Vortragende gehen über
+    schreibe_meta() in die Metadaten der Folge."""
     bestand = json.loads(Path(quelle["bestand"]).read_text(encoding="utf-8"))
+    ab = quelle.get("auswerten_ab")
     folgen = []
     for guid, v in bestand.items():
-        if v.get("entscheidung") not in VORTRAG_ZIELE or not v.get("api"):
+        entscheidung = v.get("entscheidung")
+        automatisch = ab is not None and not entscheidung and int(v.get("relevanz") or 0) >= int(ab)
+        if not v.get("api") or not (entscheidung in VORTRAG_ZIELE or automatisch):
             continue
         folgen.append({
             "titel": v["titel"],
@@ -118,7 +119,7 @@ def lies_vortraege(quelle):
             "originalsprache": v.get("sprache", ""),
             "quelle_name": v.get("konferenz", ""),
             "personen": v.get("personen", []),
-            "ziel": v["entscheidung"],
+            "ziel": entscheidung or "lesesaal",
             "einheit": "Vortrag",
         })
     return folgen

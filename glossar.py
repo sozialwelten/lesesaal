@@ -27,10 +27,10 @@ import csv
 import json
 import random
 import re
-import tomllib
 from pathlib import Path
 
-from auswerten import PROJEKT, frage_modell, vergleichsform
+from einstellungen import lade_konfiguration
+from auswerten import frage_modell, vergleichsform
 
 STAPEL = 60
 KURZ_HOECHSTENS = 1500
@@ -237,8 +237,7 @@ def main():
     parser.add_argument("--aufbauen", action="store_true", help="neue Kandidaten einordnen und anhängen")
     parser.add_argument("--zeigen", action="store_true", help="Zahl der Einträge und eine Stichprobe zeigen")
     args = parser.parse_args()
-    with open(PROJEKT / "config.toml", "rb") as datei:
-        konf = tomllib.load(datei)
+    konf = lade_konfiguration()
     glossar = aufbauen(konf) if args.aufbauen else {b: e for b, e in alle(konf).items() if e["fachbegriff"] is not None}
     ja = sorted(b for b, e in glossar.items() if e["fachbegriff"])
     print(f"Glossar: {len(glossar)} Einträge, davon {len(ja)} Fachbegriffe ({einstellungen(konf)[2]})")

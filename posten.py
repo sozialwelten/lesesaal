@@ -35,6 +35,7 @@ import re
 import tomllib
 from pathlib import Path
 
+from einstellungen import lade_konfiguration
 from bauen import PROJEKT, lies_env
 from mastodon_api import VORUEBERGEHEND, Voruebergehend, anfrage
 
@@ -172,8 +173,7 @@ def main():
                         help="schon begonnenen Thread vervollständigen, auch ohne Eintrag in threads.json")
     args = parser.parse_args()
 
-    with open(PROJEKT / "config.toml", "rb") as datei:
-        konfiguration = tomllib.load(datei)
+    konfiguration = lade_konfiguration()
     with open(PROJEKT / "seite" / "hugo.toml", "rb") as datei:
         formate = tomllib.load(datei)["params"]["formate"]
     env = lies_env()

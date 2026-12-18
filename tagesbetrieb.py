@@ -85,7 +85,6 @@ import signal
 import subprocess
 import sys
 import time
-import tomllib
 from collections import Counter
 from datetime import date, datetime, timedelta
 from itertools import zip_longest
@@ -93,6 +92,7 @@ from pathlib import Path
 
 import requests
 
+from einstellungen import lade_konfiguration
 from bauen import HOCHLADEN_GESCHEITERT, PROJEKT, lies_env
 from holen import NochNichtFertig, Uebersprungen, dateiname, lade, lies_feed, lies_youtube_alle, schreibe_meta
 from mastodon_api import VORUEBERGEHEND, Voruebergehend, anfrage
@@ -998,8 +998,7 @@ def main():
                         help="fertige Folgen noch einmal auswerten: alle, eine Quelle oder ein Teil des Namens")
     args = parser.parse_args()
 
-    with open(PROJEKT / "config.toml", "rb") as datei:
-        konfiguration = tomllib.load(datei)
+    konfiguration = lade_konfiguration()
     betrieb = Betrieb(konfiguration)
     if args.stand:
         zeige_stand(betrieb)
