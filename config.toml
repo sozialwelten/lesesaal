@@ -273,3 +273,17 @@ rueckstand = "alles"
 vorrang = true
 auswerten_ab = 5   # alle Vorträge ab dieser Relevanz, außer „nein“ aus der früheren Fundliste
 sprunglink = "#t={sekunden}"
+
+[eingang]
+# ordner: Eingangsordner für gespeicherte Vorträge (Video oder Ton), steht in config.lokal.toml
+ordner = ""
+
+[[quelle]]
+kennung = "eingang"
+name = "Gespeicherte Vorträge"
+typ = "ordner"   # Ordner aus [eingang] ordner, siehe holen.py
+zweck = "vortrag"
+format = "vortrag"
+transkription = "noscribe"
+rueckstand = "alles"
+vorrang = true

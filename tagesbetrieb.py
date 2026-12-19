@@ -57,6 +57,10 @@ Vorträge: Eine Quelle mit `typ = "vortraege"` liest die Vorträge, die in der F
 wurden (vortraege.py, Datei `bestand`). Sie kommen nur in die Aufarbeitung. Mit `vorrang = true` stehen
 sie dort vor den Quellen mit „alles“.
 
+Eingang: Eine Quelle mit `typ = "ordner"` liest gespeicherte Vorträge aus einem Ordner (holen.py). Sie
+kommen nur in die Aufarbeitung und dort vor allen anderen. Die Aufarbeitung sieht zu Beginn selbst in
+den Eingang, `--stand` zählt dort wartende Dateien als offen mit.
+
 Stufen je Folge: gefunden, geladen, transkribiert, ausgewertet, veroeffentlicht, ohne_funde.
 Der Stand liegt in DATEN/stand.json. Ein neuer Lauf macht dort weiter, wo der letzte aufhörte.
 Nach `fehlversuche` Fehlern bleibt eine Folge liegen, bis ihr Zähler in stand.json
@@ -232,8 +236,32 @@ class Betrieb:
             ist_alles = str(quelle.get("rueckstand")) == "alles" and not quelle.get("vorrang")
             (alles if ist_alles else begrenzt).append(liste)
         erst = sorted((f for liste in begrenzt for f in liste), key=lambda f: f["datum"], reverse=True)
+        erst.sort(key=lambda f: self.quelle(f["quelle"]).get("typ") != "ordner")  # Eingang vor allem anderen
         dann = [f for runde in zip_longest(*alles) for f in runde if f]
         return erst + dann
+
+    def eingangsquellen(self):
+        return [q for q in self.konf["quelle"] if q.get("typ") == "ordner" and q.get("aktiv", True) is not False]
+
+    def eingang_finden(self):
+        """Neue Dateien in den Eingangsordnern zur Aufarbeitung eintragen."""
+        for quelle in self.eingangsquellen():
+            try:
+                self.archiv_finden(quelle, lies_feed(quelle))
+            except (SystemExit, Exception) as fehler:  # noqa: BLE001
+                self.fehler.append(f"Eingang {quelle['kennung']}: {fehler}")
+                log(f"  FEHLER beim Eingang {quelle['kennung']}: {fehler}")
+
+    def eingang_wartend(self):
+        """Dateien in den Eingangsordnern, die noch nicht im Stand stehen."""
+        anzahl = 0
+        for quelle in self.eingangsquellen():
+            try:
+                folgen = lies_feed(quelle)
+            except (SystemExit, Exception):  # noqa: BLE001
+                continue
+            anzahl += sum(1 for f in folgen if f"{quelle['kennung']}/{Path(dateiname(f)).stem}" not in self.stand)
+        return anzahl
 
     def pfade(self, folge):
         audio = self.daten / "audio" / folge["quelle"] / folge["datei"]
@@ -388,7 +416,7 @@ class Betrieb:
         einmal versucht; erst wenn er dann auch scheitert, ist es ein Fehler im Bericht."""
         log("Feeds abfragen")
         quellen = [q for q in self.konf["quelle"]
-                   if q.get("typ", "podcast") in ("podcast", "youtube", "tiktok", "vortraege")
+                   if q.get("typ", "podcast") in ("podcast", "youtube", "tiktok", "vortraege", "ordner")
                    and q.get("aktiv", True) is not False]
         nochmal = []
         for quelle in quellen:
@@ -417,8 +445,8 @@ class Betrieb:
 
     def feed_eintragen(self, quelle, folgen):
         """Neue Folgen eines gelesenen Feeds in den Stand eintragen, ältere für die Aufarbeitung."""
-        if quelle.get("typ") == "vortraege":
-            # Ausgewählte Aufzeichnungen, oft Jahre alt: nur Aufarbeitung, kein Thread
+        if quelle.get("typ") in ("vortraege", "ordner"):
+            # Ausgewählte oder abgelegte Aufzeichnungen, oft Jahre alt: nur Aufarbeitung, kein Thread
             try:
                 self.archiv_finden(quelle, folgen)
             except (SystemExit, Exception) as fehler:  # noqa: BLE001
@@ -819,6 +847,7 @@ class Betrieb:
             log(f"Aufarbeitung: Frist {bis:%H:%M} abzüglich {reserve:.0f} min Reserve schon erreicht")
             return
         log(f"Aufarbeitung bis {bis:%H:%M}, neue Schritte bis {beginnen_bis:%H:%M}, Hochladen bis {hochladen_bis:%H:%M}")
+        self.eingang_finden()
         while not self.stopp() and not self.frist_um(beginnen_bis):
             block = self.offen("gefunden geladen transkribiert ausgewertet", archiv=True)[:self.einst["archiv_block"]]
             if not block:
@@ -980,7 +1009,9 @@ def zeige_stand(betrieb):
         print(f"{f['datum']} {art} {f['stufe']:<15} {f['quelle']:<20} {f['titel'][:60]}{liegt}{fehler}")
     print(f"\n{len(folgen)} Folgen: " + ", ".join(f"{n} {s}" for s, n in Counter(f["stufe"] for f in folgen).items()))
     erledigt, offen = betrieb.archiv_stand()
-    print(f"Aufarbeitung (A): {erledigt} erledigt, {offen} offen")
+    wartend = betrieb.eingang_wartend()
+    print(f"Aufarbeitung (A): {erledigt} erledigt, {offen + wartend} offen"
+          + (f", davon {wartend} noch im Eingang" if wartend else ""))
 
 
 def main():

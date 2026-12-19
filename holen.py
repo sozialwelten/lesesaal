@@ -19,6 +19,12 @@ Quellen mit typ = "tiktok" und konto listen die neuesten Videos über yt-dlp, we
 Feed hat. Geladen wird wie bei YouTube. Bei Videos bleibt die Angabe url
 leer, damit die Notiz keinen Audio-Player bekommt. Die Zeitmarken verlinken dann über
 sprunglink auf das Video.
+
+Quellen mit typ = "ordner" lesen einen Eingangsordner (`ordner`, sonst `[eingang] ordner` aus
+config.lokal.toml) mit gespeicherten Vorträgen, Video oder Ton. Titel und Vortragende kommen aus dem
+Dateinamen nach dem Muster „Person - Titel“, ein vorangestelltes Datum „JJJJ-MM-TT “ gilt als Datum,
+sonst das Änderungsdatum der Datei. Versteckte Dateien, etwa halbe Downloads der Nextcloud, bleiben
+liegen. Beim Laden zieht ffmpeg die Tonspur als Opus heraus, danach wird die Datei im Eingang gelöscht.
 """
 
 import argparse
@@ -66,6 +72,8 @@ def lies_feed(quelle):
         return lies_youtube(quelle)
     if quelle.get("typ") == "tiktok":
         return lies_tiktok(quelle)
+    if quelle.get("typ") == "ordner":
+        return lies_ordner(quelle)
     feed = feedparser.parse(quelle["feed"], agent=KENNUNG_PROGRAMM)
     if not feed.entries:
         raise SystemExit(f"Feed leer oder nicht lesbar: {quelle['feed']}")
@@ -247,6 +255,47 @@ def lies_tiktok(quelle, anzahl=30):
     return folgen
 
 
+MEDIEN_ENDUNGEN = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi",
+                   ".mp3", ".m4a", ".aac", ".opus", ".ogg", ".oga", ".wav", ".flac"}
+DATUM_VORN = re.compile(r"^(\d{4}-\d{2}-\d{2})[ _]+")
+
+
+def lies_ordner(quelle):
+    """Gespeicherte Vorträge aus dem Eingangsordner der Quelle. Ohne eingestellten Ordner gibt es nichts."""
+    if not quelle.get("ordner"):
+        return []
+    ordner = Path(quelle["ordner"]).expanduser()
+    if not ordner.is_dir():
+        raise SystemExit(f"Eingangsordner fehlt: {ordner}")
+    folgen = []
+    for pfad in sorted(ordner.iterdir()):
+        if pfad.name.startswith(".") or not pfad.is_file() or pfad.suffix.lower() not in MEDIEN_ENDUNGEN:
+            continue
+        name = pfad.stem.strip()
+        treffer = DATUM_VORN.match(name)
+        if treffer:
+            datum, name = treffer.group(1), name[treffer.end():].strip()
+        else:
+            datum = time.strftime("%Y-%m-%d", time.localtime(pfad.stat().st_mtime))
+        person, trenner, titel = name.partition(" - ")
+        if not trenner or not titel.strip():
+            person, titel = "", name
+        folgen.append({
+            "titel": titel.strip(),
+            "datum": datum,
+            "dauer": "",
+            "bytes": pfad.stat().st_size,
+            "url": "",
+            "seite": "",
+            "pfad": str(pfad),
+            "endung": ".opus",
+            "personen": [person.strip()] if person.strip() else [],
+            "quelle_name": person.strip(),  # „… von Paige Saunders“, ohne Person der Name der Quelle
+            "einheit": "Vortrag",
+        })
+    return folgen
+
+
 def dateiname(folge):
     titel = folge["titel"].lower()
     for alt, neu in {"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}.items():
@@ -259,7 +308,28 @@ def dateiname(folge):
 SPIEGEL_VERSUCHE = 4
 
 
+def lade_datei(folge, ziel):
+    """Tonspur einer Datei aus dem Eingang als Opus speichern, danach die Datei im Eingang löschen."""
+    quelle = Path(folge["pfad"])
+    if not quelle.exists():
+        raise RuntimeError(f"nicht mehr im Eingang: {quelle.name}")
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    teil = ziel.with_suffix(ziel.suffix + ".teil")
+    ergebnis = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(quelle), "-map", "0:a:0", "-vn",
+         "-ac", "1", "-c:a", "libopus", "-b:a", "48k", "-f", "ogg", str(teil)],
+        capture_output=True, text=True, timeout=1800,
+    )
+    if ergebnis.returncode != 0 or not teil.exists() or teil.stat().st_size == 0:
+        teil.unlink(missing_ok=True)
+        raise RuntimeError(f"ffmpeg: {(ergebnis.stderr or 'keine Tonspur').strip()[-300:]}")
+    teil.rename(ziel)
+    quelle.unlink()
+
+
 def lade(folge, ziel, quelle=None):
+    if folge.get("pfad"):
+        return lade_datei(folge, ziel)
     if folge.get("api"):
         folge = dict(folge, url=aufzeichnung(folge))
     if folge.get("video"):

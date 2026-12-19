@@ -492,6 +492,7 @@ def erster_satz(text):
 def schreibe_notiz(pfad, meta, fmt_kennung, funde, hashtags, sprung):
     fmt = FORMATE[fmt_kennung]
     j, m, t = meta["datum"].split("-")
+    titel = f"[{meta['titel']}]({meta['seite']})" if meta.get("seite") else meta["titel"]  # Eingang: ohne Seite
     zeilen = [
         "---",
         f"title: {json.dumps(meta['titel'], ensure_ascii=False)}",
@@ -506,7 +507,7 @@ def schreibe_notiz(pfad, meta, fmt_kennung, funde, hashtags, sprung):
         f"audio: {json.dumps(meta['url'])}",
         "---",
         "",
-        f"{fmt['name']} {EINHEIT.get(meta.get('einheit'), 'zur Folge')} [{meta['titel']}]({meta['seite']}) "
+        f"{fmt['name']} {EINHEIT.get(meta.get('einheit'), 'zur Folge')} {titel} "
         f"von {meta['quelle_name']} vom {t}.{m}.{j}.",
     ]
     for teil in REIHENFOLGE:
