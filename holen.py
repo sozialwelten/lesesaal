@@ -256,6 +256,9 @@ def dateiname(folge):
     return f"{folge['datum']}_{kurz}{endung}"
 
 
+SPIEGEL_VERSUCHE = 4
+
+
 def lade(folge, ziel, quelle=None):
     if folge.get("api"):
         folge = dict(folge, url=aufzeichnung(folge))
@@ -264,11 +267,24 @@ def lade(folge, ziel, quelle=None):
     ziel.parent.mkdir(parents=True, exist_ok=True)
     teil = ziel.with_suffix(ziel.suffix + ".teil")
     kopf = {"User-Agent": KENNUNG_PROGRAMM}
-    with requests.get(folge["url"], stream=True, timeout=60, headers=kopf) as antwort:
-        antwort.raise_for_status()
-        with open(teil, "wb") as datei:
-            for stueck in antwort.iter_content(chunk_size=1 << 20):
-                datei.write(stueck)
+    # cdn.media.ccc.de leitet jede Anfrage an einen der Spiegelserver weiter. Ist der gerade
+    # gewählte nicht erreichbar, wählt eine neue Anfrage meist einen anderen.
+    versuche = SPIEGEL_VERSUCHE if "://cdn.media.ccc.de/" in folge["url"] else 1
+    for versuch in range(1, versuche + 1):
+        try:
+            with requests.get(folge["url"], stream=True, timeout=60, headers=kopf) as antwort:
+                antwort.raise_for_status()
+                with open(teil, "wb") as datei:
+                    for stueck in antwort.iter_content(chunk_size=1 << 20):
+                        datei.write(stueck)
+            break
+        except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError) as fehler:
+            if versuch == versuche:
+                raise
+            spiegel = getattr(getattr(fehler, "request", None), "url", "") or ""
+            print(f"  Spiegelserver {spiegel.split('/')[2] if '://' in spiegel else '?'} nicht erreichbar, "
+                  f"neue Anfrage über cdn.media.ccc.de ({versuch + 1}. von {versuche})", flush=True)
+            time.sleep(5)
     teil.rename(ziel)
 
 
