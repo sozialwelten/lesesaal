@@ -20,6 +20,8 @@ Aus der .env im Projektordner:
 Auf dem Webspace entsteht:
   /index.html          leere Seite
   /robots.txt          sperrt Suchmaschinen aus
+  /.htaccess           antwortet auf fehlende Dateien mit 410 und /404.html
+  /404.html            schlichte Seite „Nicht gefunden“, ohne Link auf den geheimen Pfad
   /GEHEIMER_PFAD/      die eigentliche Seite
 
 Hugo baut jedes Mal komplett neu nach DATEN/seite_bau/GEHEIMER_PFAD/. Hugos
@@ -67,6 +69,20 @@ from einstellungen import lade_konfiguration
 PROJEKT = Path(__file__).resolve().parent
 HAKEN = "lesehaken"  # Gelesen-Haken von gelesen.php auf dem Webspace, beim Hochladen ausgenommen
 HOCHLADEN_GESCHEITERT = 3
+# Dateien in der Wurzel des Webspace. Fehlende Dateien beantwortet der Webspace sonst mit 500: Apache liefert
+# 404, der vorgeschaltete nginx fängt das ab, auch mit eigener ErrorDocument-Seite (geprüft am 20.12.2026).
+# 410 lässt nginx durch, deshalb leitet die .htaccess fehlende Dateien und Ordner darauf um.
+WURZEL_DATEIEN = (
+    ("index.html", "<!doctype html><title></title>\n"),
+    ("robots.txt", "User-agent: *\nDisallow: /\n"),
+    (".htaccess", "ErrorDocument 410 /404.html\n"
+                  "RewriteEngine On\n"
+                  "RewriteCond %{REQUEST_FILENAME} !-f\n"
+                  "RewriteCond %{REQUEST_FILENAME} !-d\n"
+                  "RewriteRule ^ - [R=410,L]\n"),
+    ("404.html", "<!doctype html><html lang=de><meta charset=utf-8><title>Nicht gefunden</title>"
+                 "<p>Diese Seite gibt es nicht.</p>\n"),
+)
 STAPEL = 300  # Dateien je lftp-Aufruf beim Hochladen der vorgemerkten Änderungen
 SEKUNDEN_JE_DATEI = 0.5  # gemessen am 18.12.2026: etwa 0,2 s je Datei, mit Reserve
 HOCHLADEN_HOECHSTENS_MINUTEN = 20
@@ -207,9 +223,7 @@ def main():
     )
     subprocess.run(["pagefind", "--site", str(neu), "--silent"], check=True)
     geschrieben, geloescht, ordner_weg = abgleichen(neu, ziel)
-    wurzel_neu = [n for n, text in (("index.html", "<!doctype html><title></title>\n"),
-                                    ("robots.txt", "User-agent: *\nDisallow: /\n"))
-                  if schreibe_wenn_anders(wurzel / n, text)]
+    wurzel_neu = [n for n, text in WURZEL_DATEIEN if schreibe_wenn_anders(wurzel / n, text)]
     # Was sich lokal geändert hat, wird bis zum erfolgreichen Hochladen vorgemerkt
     ausstehend_pfad = daten / "seite_ausstehend.json"
     ausstehend = lies_ausstehend(ausstehend_pfad)
