@@ -114,7 +114,7 @@ Jede Notiz hat zuerst den Status „ungeprüft“. Nach dem Abgleich mit dem Ori
 | `posten.py` | Hinweis auf eine Notiz als Thread bei Mastodon, setzt abgebrochene Threads fort |
 | `mastodon_api.py` | Anfragen an Mastodon mit neuen Versuchen bei Netz- und Serverfehlern, für alle Skripte, die posten |
 | `nachricht.py` | Text von der Standardeingabe als Direktnachricht an `bericht_an`, etwa für den Bericht des Dirigenten |
-| `profil.py` | Profilfelder des Kontos setzen, je Zeile Name und Wert, getrennt durch `\|`, von der Standardeingabe, etwa für die Fortschrittsbalken des Dirigenten; `--probe` zeigt nur |
+| `profil.py` | Profilfelder des Kontos setzen, je Zeile Name und Wert, getrennt durch `\|`, von der Standardeingabe, etwa für die Fortschrittsbalken des Dirigenten; `--probe` zeigt nur, `--entfernen NAME` nimmt ein vorhandenes Feld heraus |
 | `threads_loeschen.py` | alle Threads des Kontos löschen, Direktnachrichten bleiben |
 | `tagesbetrieb.py` | alle Schritte für alle Quellen, mit Stand, Stopp, Temperatur, Bericht |
 | `pruefen.py` | Status einer Notiz auf „geprüft“ setzen, committen, hochladen |

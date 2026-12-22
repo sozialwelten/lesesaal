@@ -1,11 +1,12 @@
 """Profilfelder des Lesesaal-Kontos setzen, etwa für Fortschrittsbalken.
 
 Aufruf:
-  printf 'Name|Wert\\nName|Wert\\n' | .venv/bin/python profil.py [--probe]
+  printf 'Name|Wert\\nName|Wert\\n' | .venv/bin/python profil.py [--probe] [--entfernen NAME ...]
 
 Je Zeile ein Feld „Name|Wert“, höchstens vier. Ein vorhandenes Feld mit demselben Namen wird
-ersetzt, andere vorhandene Felder bleiben stehen. Ergäben sich mehr als vier Felder, ändert das
-Skript nichts und endet mit einem Fehler. Mit --probe zeigt es nur, was es schreiben würde.
+ersetzt, andere vorhandene Felder bleiben stehen, außer denen, die --entfernen nennt. So nimmt der
+Dirigent Felder heraus, die er früher geschrieben hat und nicht mehr braucht. Ergäben sich mehr als
+vier Felder, ändert das Skript nichts und endet mit einem Fehler. Mit --probe zeigt es nur, was es schreiben würde.
 
 Der Zugang kommt aus der .env wie bei posten.py (MASTODON_ADRESSE, MASTODON_TOKEN). Das Token
 braucht dafür zusätzlich die Berechtigung write:accounts. Darüber setzt etwa der Dirigent am
@@ -56,6 +57,8 @@ def zusammenfuehren(vorhanden, neu):
 def main():
     parser = argparse.ArgumentParser(description="Profilfelder des Lesesaal-Kontos setzen")
     parser.add_argument("--probe", action="store_true", help="nur anzeigen, nichts ändern")
+    parser.add_argument("--entfernen", action="append", default=[], metavar="NAME",
+                        help="vorhandenes Feld dieses Namens herausnehmen (mehrfach möglich)")
     args = parser.parse_args()
 
     neu = lies_felder(sys.stdin.read())
@@ -65,7 +68,8 @@ def main():
     antwort = anfrage("GET", f"{adresse}/api/v1/accounts/verify_credentials", token)
     antwort.raise_for_status()
     konto = antwort.json()
-    vorhanden = [(f["name"], f["value"]) for f in konto.get("source", {}).get("fields", [])]
+    vorhanden = [(f["name"], f["value"]) for f in konto.get("source", {}).get("fields", [])
+                 if f["name"] not in args.entfernen]
     felder = zusammenfuehren(vorhanden, neu)
     if len(felder) > HOECHSTENS:
         namen = ", ".join(n for n, _ in vorhanden)
