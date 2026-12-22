@@ -271,7 +271,7 @@ format = "vortrag"
 transkription = "noscribe"
 rueckstand = "alles"
 vorrang = true
-auswerten_ab = 5   # alle Vorträge ab dieser Relevanz, außer „nein“ aus der früheren Fundliste
+auswerten_ab = 4   # alle Vorträge ab dieser Relevanz, außer „nein“ aus der früheren Fundliste; höhere Relevanz zuerst
 sprunglink = "#t={sekunden}"
 
 [eingang]

@@ -225,7 +225,10 @@ class Betrieb:
         return folgen
 
     def archiv_reihe(self, folgen):
-        """Begrenzter Rückstand und Quellen mit Vorrang zuerst (neueste zuerst), danach Quellen mit „alles“ reihum."""
+        """Begrenzter Rückstand und Quellen mit Vorrang zuerst (neueste zuerst), danach Quellen mit „alles“ reihum.
+
+        Vorträge mit Relevanz kommen nach Stufen: erst alle mit 5, dann die mit 4. Folgen ohne Relevanz
+        zählen dabei wie die höchste Stufe, ihre Reihenfolge nach Datum bleibt also unverändert."""
         gruppen = {}
         for f in folgen:
             gruppen.setdefault(f["quelle"], []).append(f)
@@ -236,7 +239,8 @@ class Betrieb:
             ist_alles = str(quelle.get("rueckstand")) == "alles" and not quelle.get("vorrang")
             (alles if ist_alles else begrenzt).append(liste)
         erst = sorted((f for liste in begrenzt for f in liste), key=lambda f: f["datum"], reverse=True)
-        erst.sort(key=lambda f: self.quelle(f["quelle"]).get("typ") != "ordner")  # Eingang vor allem anderen
+        # Eingang vor allem anderen, danach höhere Relevanz zuerst
+        erst.sort(key=lambda f: (self.quelle(f["quelle"]).get("typ") != "ordner", -(f.get("relevanz") or 5)))
         dann = [f for runde in zip_longest(*alles) for f in runde if f]
         return erst + dann
 
@@ -553,12 +557,19 @@ class Betrieb:
             bereich = folgen
         seiten = self.bekannte_seiten(quelle["kennung"])
         kandidaten = []
+        nachgetragen = False
         for folge in bereich:
             schluessel = f"{quelle['kennung']}/{Path(dateiname(folge)).stem}"
+            eintrag = self.stand.get(schluessel)
+            if eintrag and folge.get("relevanz") is not None and eintrag.get("relevanz") != folge["relevanz"]:
+                eintrag["relevanz"] = folge["relevanz"]  # auch für früher eingetragene Vorträge
+                nachgetragen = True
             if schluessel in self.stand or (folge.get("seite") and folge["seite"] in seiten):
                 continue
             kandidaten.append(folge)
         if not kandidaten:
+            if nachgetragen:
+                self.speichere()
             return
         abgelehnt = []
         if quelle.get("vorauswahl") and art != "alles":
@@ -581,6 +592,8 @@ class Betrieb:
                 "neu": False, "archiv": True, "gefunden": jetzt, "stufe": "gefunden",
                 "versuche": 0, "fehler": "", "seite": folge.get("seite", ""),
             }
+            if folge.get("relevanz") is not None:
+                eintrag["relevanz"] = folge["relevanz"]
             self.stand[f"{quelle['kennung']}/{Path(datei).stem}"] = eintrag
             self.vorhandenes_uebernehmen(eintrag, folge, quelle)
         self.speichere()

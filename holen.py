@@ -129,6 +129,7 @@ def lies_vortraege(quelle):
             "personen": v.get("personen", []),
             "ziel": entscheidung or "lesesaal",
             "einheit": "Vortrag",
+            "relevanz": int(v.get("relevanz") or 0),
         })
     return folgen
 
