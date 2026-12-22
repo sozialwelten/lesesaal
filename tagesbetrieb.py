@@ -896,6 +896,29 @@ class Betrieb:
         erledigt = sum(1 for f in archiv if f["stufe"] in ("veroeffentlicht", "ohne_funde"))
         return erledigt, offen
 
+    def archiv_teile(self):
+        """{Art: (erledigt, offen)} der Aufarbeitung, getrennt nach Vorträgen mit Relevanz 5, übrigen Vorträgen
+        (Relevanz 4 und früher von Hand ausgewählte), Eingang und allen anderen Quellen. Vorträge ohne
+        eingetragene Relevanz zählen wie in archiv_reihe zur höchsten Stufe. Dateien, die noch im Eingang
+        liegen, zählen dort als offen."""
+        teile = {"Vorträge 5": [0, 0], "Vorträge 4": [0, 0], "übrige": [0, 0], "Eingang": [0, 0]}
+        for f in self.stand.values():
+            if not f.get("archiv") or f["stufe"] == "uebersprungen":
+                continue
+            quelle = self.quelle(f["quelle"])
+            if quelle.get("typ") == "ordner":
+                art = "Eingang"
+            elif quelle.get("typ") == "vortraege":
+                art = "Vorträge 5" if (f.get("relevanz") or 5) >= 5 else "Vorträge 4"
+            else:
+                art = "übrige"
+            if f["stufe"] in ("veroeffentlicht", "ohne_funde"):
+                teile[art][0] += 1
+            elif f["stufe"] in STUFEN[:4] and f.get("versuche", 0) < self.einst["fehlversuche"]:
+                teile[art][1] += 1
+        teile["Eingang"][1] += self.eingang_wartend()
+        return {art: tuple(werte) for art, werte in teile.items()}
+
     def archiv_nachtrag(self, bis):
         """Hängt das Ergebnis der Aufarbeitung an den Tagesbericht an."""
         erledigt, offen = self.archiv_stand()
@@ -1025,6 +1048,8 @@ def zeige_stand(betrieb):
     wartend = betrieb.eingang_wartend()
     print(f"Aufarbeitung (A): {erledigt} erledigt, {offen + wartend} offen"
           + (f", davon {wartend} noch im Eingang" if wartend else ""))
+    print("Aufarbeitung nach Art: " + "; ".join(f"{art}: {e} erledigt, {o} offen"
+                                               for art, (e, o) in betrieb.archiv_teile().items()))
 
 
 def main():
