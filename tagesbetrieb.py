@@ -731,10 +731,14 @@ class Betrieb:
         return False
 
     def vorrat_fuellen(self, bis=None):
-        """Lädt Folgen der Aufarbeitung in ihrer Reihenfolge, bis `vorrat` geladene bereitliegen."""
+        """Lädt Folgen der Aufarbeitung in ihrer Reihenfolge, bis `vorrat` geladene bereitliegen.
+
+        Je Aufruf höchstens doppelt so viele, wie ein Block verarbeitet. So wächst der Vorrat neben der
+        Arbeit, und die Grafikkarten warten an einer langsamen Leitung nicht auf alle auf einmal."""
         if self.netz_weg and self.netz():
             self.netz_weg = False
-        fehlen = int(self.einst["vorrat"]) - len(self.offen("geladen", archiv=True))
+        fehlen = min(int(self.einst["vorrat"]) - len(self.offen("geladen", archiv=True)),
+                     2 * int(self.einst["archiv_block"]))
         geladen = 0
         for folge in self.offen("gefunden", archiv=True):
             if geladen >= fehlen or self.stopp() or self.frist_um(bis):
