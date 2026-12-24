@@ -75,13 +75,17 @@ Jeder Schritt wird in `DATEN/finanzpresse/stand.json` vermerkt, ein neuer Lauf m
 
 Ältere Folgen arbeitet der Tagesbetrieb nach dem eigentlichen Lauf auf. Wie weit es zurückgeht, legt `rueckstand` je Quelle fest: Eine Zahl heißt so viele Folgen vor der neuesten, `"alles"` heißt der ganze Feed. Ohne Angabe gilt `rueckstand_wochen` aus `[betrieb]`, Vorgabe 4 Wochen, 0 schaltet ab. Bei YouTube enthält der Feed nur die letzten 15 Videos. Reicht das nicht, listet yt-dlp den Kanal und speichert die Liste unter `DATEN/archiv/`.
 
-Aufgearbeitete Folgen kommen nur ins Archiv der Seite, mit ihrem echten Datum. Sie bekommen keinen Thread, die Direktnachricht nennt nur den Fortschritt („Aufarbeitung: 29 erledigt, 509 offen“). Gearbeitet wird in Blöcken von `archiv_block` Folgen, Vorgabe 4: laden, transkribieren, auswerten, Seite hochladen, Notizen committen. Das wiederholt sich, bis `archiv_bis` erreicht ist (Vorgabe 17:00), das Stoppsignal kommt, nichts mehr offen ist oder ein Block keinen Fortschritt bringt. Die Frist wird zwischen zwei Schritten geprüft. Eine Transkription oder Auswertung, die vor der Frist begonnen hat, läuft zu Ende.
+Aufgearbeitete Folgen kommen nur ins Archiv der Seite, mit ihrem echten Datum. Sie bekommen keinen Thread, die Direktnachricht nennt nur den Fortschritt („Aufarbeitung: 29 erledigt, 509 offen“). Gearbeitet wird in Blöcken von `archiv_block` Folgen, Vorgabe 4: Vorrat auffüllen, transkribieren, auswerten, Seite hochladen, Notizen committen. Das wiederholt sich, bis `archiv_bis` erreicht ist (Vorgabe 17:00), das Stoppsignal kommt, nichts mehr offen ist oder ein Block keinen Fortschritt bringt. Die Frist wird zwischen zwei Schritten geprüft. Eine Transkription oder Auswertung, die vor der Frist begonnen hat, läuft zu Ende.
 
 Zuerst kommen die Quellen mit begrenztem Rückstand dran, neueste Folge zuerst, danach die Quellen mit `"alles"` reihum, je eine Folge. Mit `rueckstand_reihenfolge = "alt_zuerst"` arbeitet eine Quelle von ihrer ältesten Folge an auf. Bei Quellen mit `vorauswahl` bewertet das Modell auch die älteren Titel, außer bei `"alles"`.
 
 Das Ergebnis wird unter „Aufarbeitung“ an die Berichtsdatei des Tages angehängt. Die Direktnachricht ist zu diesem Zeitpunkt schon verschickt.
 
 **Nur Aufarbeitung:** `tagesbetrieb.py --nur-archiv --archiv-bis HH:MM` arbeitet nur ältere Folgen auf, ohne Feeds, Fedi, Termine, Threads und Direktnachricht. Die Grenze darf auch Datum und Uhrzeit sein, etwa `--archiv-bis 2026-12-14T01:30`. So übergibt der Dirigent seine Blockgrenzen, damit ein Block über Mitternacht nicht an einer Uhrzeit von heute scheitert. Der Bericht kommt in eine eigene Datei `DATEN/berichte/…_aufarbeitung.md`. So lässt sich die Aufarbeitung von außen in Zeitblöcken aufrufen, etwa von einem Zeitplan, der den Rechner über den Tag zwischen mehreren Aufgaben aufteilt. Die Sperre gegen einen doppelten Start gilt auch hier. Ist sie belegt, endet `tagesbetrieb.py` mit Exit-Code 5, wie die Finanzpresse. Der Dirigent wartet dann und versucht es erneut.
+
+**Vorrat und Netzausfall:** Die Aufarbeitung hält `vorrat` geladene Folgen bereit, Vorgabe 30, und füllt sie vor jedem Block auf. Fehlt das Netz, arbeitet sie von diesem Vorrat weiter. Fertige Notizen warten dann und werden mit dem nächsten Block hochgeladen, in dem das Netz wieder da ist. Ob das Netz da ist, prüft `netz.py` an drei voneinander unabhängigen Servern. Ein Netzausfall und ein Download unter 30 kB/s, etwa in einem gedrosselten Mobilfunktarif, zählen nicht als Fehlversuch. Ist nur ein einzelner Server nicht erreichbar, zählt das je Folge höchstens einmal am Tag, und dessen übrige Folgen warten bis zum nächsten Lauf. Fehlt das Netz dem Tagesbetrieb beim Lesen der Feeds, endet er mit Exit-Code 4, und der Dirigent holt ihn nach. `tagesbetrieb.py --netzfehler-zuruecksetzen` nimmt Folgen wieder in die Reihe, die am Netz gescheitert und liegen geblieben sind. `--stand` nennt den Vorrat und die liegen gebliebenen Folgen.
+
+Anlass: In der Nacht zum 24.12.2026 fehlte das Netz mehrere Stunden. Jeder vergebliche Download zählte als Fehlversuch, nach drei Versuchen blieben 25 Folgen liegen, und die Aufarbeitung stand still.
 
 ## Auswertung im Detail
 
@@ -102,6 +106,7 @@ Jede Notiz hat zuerst den Status „ungeprüft“. Nach dem Abgleich mit dem Ori
 | Datei | Aufgabe |
 |---|---|
 | `holen.py` | Feed, YouTube-Kanal oder TikTok-Konto anzeigen, eine Folge laden, Angaben als `.meta.json` daneben |
+| `netz.py` | Prüft, ob das Internet erreichbar ist (Exit-Code 0 oder 4), auch für den Dirigenten |
 | `transkribieren.py` | Audio mit faster-whisper transkribieren, Ergebnis als JSON und Text |
 | `auswerten.py` | Transkript mit dem Sprachmodell auswerten, Notiz schreiben; enthält die Formate |
 | `szene.py` | Fediverse-Konten über ihre RSS-Feeds lesen, mit Ausweichsuche über WebFinger, als Tagesnotiz auswerten |
@@ -231,6 +236,7 @@ Der Tagesbetrieb, Fedi und die Termine:
 rueckstand_wochen = 4                   # Aufarbeitung bei Quellen ohne rueckstand, 0 schaltet ab
 archiv_bis = "17:00"                    # bis zu dieser Uhrzeit wird aufgearbeitet
 archiv_block = 4                        # Folgen je Block
+vorrat = 30                             # geladene Folgen, die für einen Netzausfall bereitliegen
 stopp_hoechstens_minuten = 10
 temperatur_pause = 83
 temperatur_weiter = 70
@@ -292,6 +298,8 @@ Aus dem Projektordner:
                                                   nur Aufarbeitung bis 11:30, ohne Feeds, Posten und Direktnachricht
 .venv/bin/python tagesbetrieb.py --neu-auswerten AUSWAHL
                                                   fertige Folgen neu auswerten: alle, Quelle oder Namensteil
+.venv/bin/python tagesbetrieb.py --netzfehler-zuruecksetzen
+                                                  am Netz gescheiterte Folgen wieder in die Reihe nehmen
 .venv/bin/python tagesbetrieb.py --nur-veroeffentlichen
                                                   nur Ausgewertetes hochladen, posten und committen
 

@@ -41,6 +41,10 @@ from einstellungen import lade_konfiguration
 
 PROJEKT = Path(__file__).resolve().parent
 KENNUNG_PROGRAMM = "lesesaal/0.1"
+ZEITGRENZEN = (10, 60)      # Sekunden je Adresse für den Verbindungsaufbau, dann für jede Antwort
+MINDESTTEMPO = 30_000       # Byte je Sekunde; darunter bricht ein Download ab (64 kBit/s sind 8.000)
+TEMPO_SEKUNDEN = 60         # so lange wird das Tempo jeweils gemessen
+VIDEO_HOECHSTENS = 1800     # Sekunden für einen Download mit yt-dlp
 
 
 def finde_quelle(konfiguration, kennung):
@@ -53,6 +57,10 @@ def finde_quelle(konfiguration, kennung):
 
 class NochNichtFertig(Exception):
     """Das Video läuft gerade live oder ist angekündigt. Später erneut versuchen."""
+
+
+class NetzLangsam(Exception):
+    """Der Download kommt kaum voran, etwa weil ein Mobilfunktarif gedrosselt ist. Später erneut versuchen."""
 
 
 class Uebersprungen(Exception):
@@ -137,7 +145,7 @@ def lies_vortraege(quelle):
 def aufzeichnung(folge):
     """Adresse der Aufzeichnung eines Vortrags bei media.ccc.de: MP3 in der Originalsprache,
     sonst Opus, sonst das kleinste MP4."""
-    antwort = requests.get(folge["api"], timeout=60, headers={"User-Agent": KENNUNG_PROGRAMM})
+    antwort = requests.get(folge["api"], timeout=ZEITGRENZEN, headers={"User-Agent": KENNUNG_PROGRAMM})
     antwort.raise_for_status()
     aufnahmen = antwort.json().get("recordings", [])
     for art in ("audio/mpeg", "audio/opus", "video/mp4"):
@@ -343,11 +351,18 @@ def lade(folge, ziel, quelle=None):
     versuche = SPIEGEL_VERSUCHE if "://cdn.media.ccc.de/" in folge["url"] else 1
     for versuch in range(1, versuche + 1):
         try:
-            with requests.get(folge["url"], stream=True, timeout=60, headers=kopf) as antwort:
+            with requests.get(folge["url"], stream=True, timeout=ZEITGRENZEN, headers=kopf) as antwort:
                 antwort.raise_for_status()
+                seit, menge = time.monotonic(), 0
                 with open(teil, "wb") as datei:
-                    for stueck in antwort.iter_content(chunk_size=1 << 20):
+                    for stueck in antwort.iter_content(chunk_size=1 << 17):
                         datei.write(stueck)
+                        menge += len(stueck)
+                        dauer = time.monotonic() - seit
+                        if dauer >= TEMPO_SEKUNDEN:
+                            if menge / dauer < MINDESTTEMPO:
+                                raise NetzLangsam(f"nur {menge / dauer / 1000:.0f} kB/s")
+                            seit, menge = time.monotonic(), 0
             break
         except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError) as fehler:
             if versuch == versuche:
@@ -390,7 +405,7 @@ def lade_video(folge, ziel, quelle):
         ["yt-dlp", "--quiet", "--no-warnings", "--no-playlist", "--match-filter", "!is_live",
          "-f", "bestaudio[ext=m4a]/bestaudio/best",
          "--force-overwrites", "-o", str(teil), folge["seite"]],
-        capture_output=True, text=True,
+        capture_output=True, text=True, timeout=VIDEO_HOECHSTENS,
     )
     if ergebnis.returncode != 0 or not teil.exists():
         raise RuntimeError(f"yt-dlp: {(ergebnis.stderr or ergebnis.stdout).strip()[-300:]}")

@@ -67,6 +67,13 @@ Nach `fehlversuche` Fehlern bleibt eine Folge liegen, bis ihr Zähler in stand.j
 zurückgesetzt wird. Scheitert nur das Hochladen der Seite (Netz oder Webspace), zählt das
 nicht als Fehlversuch: Die Folgen bleiben ausgewertet, der nächste Lauf lädt nach.
 
+Netzausfall: Fehlt das Netz ganz (netz.py) oder kommt ein Download kaum voran, zählt das nicht als
+Fehlversuch. Ist nur ein einzelner Server nicht erreichbar, zählt es höchstens einmal am Tag, und
+dessen übrige Folgen warten bis zum nächsten Lauf. Die Aufarbeitung hält `vorrat` geladene Folgen
+bereit und arbeitet davon weiter, wenn das Netz fehlt. Fertige Notizen warten dann aufs Hochladen.
+Fehlt das Netz dem Tagesbetrieb beim Lesen der Feeds, endet er mit Exit-Code 4. Der Dirigent holt
+ihn nach, sobald das Netz wieder da ist.
+
 Stoppsignal: Datei DATEN/stopp. Steht darin „aus“, fährt medienlabor danach herunter.
 Zwischen zwei Schritten hält das Programm sofort an. Eine laufende Transkription oder
 Auswertung wird fertig gemacht, wenn der Rest in `stopp_hoechstens_minuten` passt, sonst
@@ -85,6 +92,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -93,22 +101,27 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from itertools import zip_longest
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 
 from einstellungen import lade_konfiguration
 from bauen import HOCHLADEN_GESCHEITERT, PROJEKT, lies_env
-from holen import NochNichtFertig, Uebersprungen, dateiname, lade, lies_feed, lies_youtube_alle, schreibe_meta
+from holen import NetzLangsam, NochNichtFertig, Uebersprungen, dateiname, lade, lies_feed, lies_youtube_alle, schreibe_meta
 from mastodon_api import VORUEBERGEHEND, Voruebergehend, anfrage
+from netz import KEIN_NETZ, netz_da
 
 ABGEBROCHEN = 3
 STUFEN = ["gefunden", "geladen", "transkribiert", "ausgewertet", "veroeffentlicht"]
+NETZ_GILT_SEKUNDEN = 120     # so lange gilt eine Antwort von netz.py, bevor neu gefragt wird
+NETZFEHLER = re.compile(r"Max retries exceeded|Connection|timed out|resolv|unreachable", re.IGNORECASE)
 FEEDS_NOCHMAL_SEKUNDEN = 60  # Pause vor dem zweiten Versuch, wenn ein Feed nicht lesbar war
 
 VORGABEN = {
     "rueckstand_wochen": 4,
     "archiv_bis": "17:00",
     "archiv_block": 4,
+    "vorrat": 30,
     "archiv_reserve_minuten": 30,
     "hochladen_nachlauf_minuten": 10,
     "stopp_hoechstens_minuten": 10,
@@ -159,6 +172,11 @@ class Betrieb:
         self.beginn = datetime.now()
         self.heute = Counter()
         self.neue_notizen, self.aktualisiert, self.fehler, self.pausen = [], [], [], []
+        self.netz_weg = False        # fehlt das Netz, oder ist es zu langsam zum Laden?
+        self.netz_stand = None       # (Zeitpunkt, Ergebnis) der letzten Frage an netz.py
+        self.tagesteil_ohne_netz = False
+        self.server_weg = set()      # in diesem Lauf nicht erreichbare Server
+        self.ausgelassen = set()     # in diesem Lauf vergeblich geladene Folgen, jede nur ein Versuch je Lauf
         self.gpu_anteil = None
         self.gestoppt = False
         self.termine_geaendert = False
@@ -431,7 +449,11 @@ class Betrieb:
                 nochmal.append(quelle)
                 continue
             self.feed_eintragen(quelle, folgen)
-        if nochmal and not self.stopp():
+        if nochmal and not self.netz():
+            log(f"  Kein Netz, {len(nochmal)} Feeds nicht gelesen")
+            self.fehler.append(f"Kein Netz: {len(nochmal)} Feeds nicht gelesen, wird nachgeholt")
+            self.tagesteil_ohne_netz = True
+        elif nochmal and not self.stopp():
             log(f"  {len(nochmal)} Feeds in {FEEDS_NOCHMAL_SEKUNDEN} s noch einmal")
             time.sleep(FEEDS_NOCHMAL_SEKUNDEN)
             for quelle in nochmal:
@@ -653,38 +675,110 @@ class Betrieb:
     def frist_um(self, bis):
         return bis is not None and datetime.now() >= bis
 
+    def netz(self):
+        """Ist das Netz da? Eine Antwort gilt NETZ_GILT_SEKUNDEN."""
+        jetzt = time.monotonic()
+        if self.netz_stand is None or jetzt - self.netz_stand[0] > NETZ_GILT_SEKUNDEN:
+            self.netz_stand = (jetzt, netz_da())
+        return self.netz_stand[1]
+
+    def laden(self, folge):
+        """Lädt eine Folge. True, wenn sie danach geladen ist. Netzfehler siehe oben unter „Netzausfall“."""
+        p = self.pfade(folge)
+        lokal = self.quelle(folge["quelle"]).get("typ") == "ordner"
+        if id(folge) in self.ausgelassen or (self.netz_weg and not lokal):
+            return False
+        meta = json.loads(p["meta"].read_text(encoding="utf-8"))
+        server = urlsplit(meta.get("api") or meta.get("url") or meta.get("seite") or "").hostname
+        if server and server in self.server_weg:
+            return False
+        try:
+            log(f"laden: {folge['titel']}")
+            lade(meta, p["audio"], self.quelle(folge["quelle"]))
+            log(f"  {p['audio'].stat().st_size / 1e6:.0f} MB")
+            self.setze(folge, "geladen")
+            return True
+        except NochNichtFertig as grund:
+            log(f"  noch nicht verfügbar ({grund}), beim nächsten Lauf wieder")
+        except Uebersprungen as grund:
+            log(f"  übersprungen: {grund}")
+            self.setze(folge, "uebersprungen", grund=str(grund))
+        except (NetzLangsam, subprocess.TimeoutExpired) as fehler:
+            self.netz_weg = True
+            log(f"  Netz zu langsam ({str(fehler)[-80:]}), Laden pausiert, zählt nicht als Fehlversuch")
+        except Exception as fehler:  # noqa: BLE001
+            antwort = getattr(fehler, "response", None)
+            server_fehlt = isinstance(fehler, (requests.ConnectionError, requests.Timeout,
+                                               requests.exceptions.ChunkedEncodingError)) \
+                or (antwort is not None and antwort.status_code >= 500)
+            self.netz_stand = None
+            if not lokal and not self.netz():
+                self.netz_weg = True
+                log("  kein Netz, Laden pausiert, zählt nicht als Fehlversuch")
+                return False
+            heute = f"{date.today():%Y-%m-%d}"
+            if server_fehlt:
+                # Bei media.ccc.de kann auch nur der zugeteilte Spiegelserver fehlen, das betrifft die übrigen nicht
+                gefragt = urlsplit(getattr(getattr(fehler, "request", None), "url", None) or "").hostname
+                if gefragt:
+                    self.server_weg.add(gefragt)
+                log(f"  {gefragt or server} nicht erreichbar")
+            if not server_fehlt or folge.get("server_fehlte") != heute:
+                if server_fehlt:
+                    folge["server_fehlte"] = heute
+                self.scheitert(folge, f"Laden: {fehler}")
+        self.ausgelassen.add(id(folge))
+        return False
+
+    def vorrat_fuellen(self, bis=None):
+        """Lädt Folgen der Aufarbeitung in ihrer Reihenfolge, bis `vorrat` geladene bereitliegen."""
+        if self.netz_weg and self.netz():
+            self.netz_weg = False
+        fehlen = int(self.einst["vorrat"]) - len(self.offen("geladen", archiv=True))
+        geladen = 0
+        for folge in self.offen("gefunden", archiv=True):
+            if geladen >= fehlen or self.stopp() or self.frist_um(bis):
+                break
+            geladen += self.laden(folge)
+        if geladen or self.netz_weg:
+            log(f"Vorrat: {len(self.offen('geladen', archiv=True))} Folgen geladen"
+                + (", kein Netz" if self.netz_weg else ""))
+
+    def netzfehler_zuruecksetzen(self):
+        """Folgen, deren Laden am Netz scheiterte, wieder in die Reihe nehmen."""
+        anzahl = 0
+        for folge in self.stand.values():
+            fehler = folge.get("fehler", "")
+            if folge["stufe"] == "gefunden" and folge.get("versuche") and fehler.startswith("Laden:") \
+                    and NETZFEHLER.search(fehler):
+                folge.update(versuche=0, fehler="")
+                anzahl += 1
+        if anzahl:
+            self.speichere()
+        return anzahl
+
     def laden_und_transkribieren(self, warteschlange=None, bis=None):
         if warteschlange is None:
             warteschlange = self.offen("gefunden geladen")
         if not warteschlange:
             return
         log(f"Laden und transkribieren: {len(warteschlange)} Folgen")
-        self.modell_entladen()
+        # Erst alles laden, damit ein Netzausfall danach nichts mehr aufhält
         for folge in warteschlange:
             if self.stopp() or self.frist_um(bis):
                 return
-            p = self.pfade(folge)
-            log(f"{folge['titel']}")
             if folge["stufe"] == "gefunden":
-                meta = json.loads(p["meta"].read_text(encoding="utf-8"))
-                try:
-                    log("  laden")
-                    lade(meta, p["audio"], self.quelle(folge["quelle"]))
-                    self.setze(folge, "geladen")
-                except NochNichtFertig as grund:
-                    log(f"  noch nicht verfügbar ({grund}), beim nächsten Lauf wieder")
-                    continue
-                except Uebersprungen as grund:
-                    log(f"  übersprungen: {grund}")
-                    self.setze(folge, "uebersprungen", grund=str(grund))
-                    continue
-                except Exception as fehler:  # noqa: BLE001
-                    self.scheitert(folge, f"Laden: {fehler}")
-                    continue
+                self.laden(folge)
+        warteschlange = [f for f in warteschlange if f["stufe"] == "geladen"]
+        if not warteschlange:
+            return
+        self.modell_entladen()
+        for folge in warteschlange:
+            p = self.pfade(folge)
             if self.stopp() or self.frist_um(bis):
                 return
             self.abkuehlen()
-            log("  transkribieren")
+            log(f"transkribieren: {folge['titel']}")
             code = self.fuehre_aus([
                 sys.executable, "transkribieren.py", str(p["audio"]),
                 "--stoppdatei", str(self.stoppdatei), "--hoechstens", str(self.einst["stopp_hoechstens_minuten"]),
@@ -861,17 +955,21 @@ class Betrieb:
             return
         log(f"Aufarbeitung bis {bis:%H:%M}, neue Schritte bis {beginnen_bis:%H:%M}, Hochladen bis {hochladen_bis:%H:%M}")
         self.eingang_finden()
+        self.netz_weg = not self.netz()
         while not self.stopp() and not self.frist_um(beginnen_bis):
-            block = self.offen("gefunden geladen transkribiert ausgewertet", archiv=True)[:self.einst["archiv_block"]]
-            if not block:
-                log("Aufarbeitung: nichts mehr offen")
-                break
+            self.vorrat_fuellen(beginnen_bis)
+            block = self.offen("geladen transkribiert", archiv=True)[:self.einst["archiv_block"]]
             vorher = [(f["stufe"], f.get("versuche", 0)) for f in block]
-            self.laden_und_transkribieren([f for f in block if f["stufe"] in ("gefunden", "geladen")], beginnen_bis)
+            self.laden_und_transkribieren([f for f in block if f["stufe"] == "geladen"], beginnen_bis)
             if self.stopp() or self.frist_um(beginnen_bis):
                 break
             self.auswerten([f for f in block if f["stufe"] == "transkribiert"], beginnen_bis)
-            self.archiv_veroeffentlichen([f for f in block if f["stufe"] == "ausgewertet"], hochladen_bis)
+            self.archiv_veroeffentlichen(self.offen("ausgewertet", archiv=True), hochladen_bis)
+            if not block:
+                rest = len(self.offen("gefunden ausgewertet", archiv=True))
+                log(f"Aufarbeitung: nichts bereit, {rest} Folgen warten" + (" auf das Netz" if self.netz_weg else "")
+                    if rest else "Aufarbeitung: nichts mehr offen")
+                break
             if [(f["stufe"], f.get("versuche", 0)) for f in block] == vorher:
                 log("Aufarbeitung: kein Fortschritt in diesem Block, Ende für heute")
                 break
@@ -880,6 +978,10 @@ class Betrieb:
     def archiv_veroeffentlichen(self, folgen, frist=None):
         """Seite bauen und hochladen, ohne Threads. Die Notizen tragen ihr echtes Datum."""
         if not folgen or self.stopp():
+            return
+        if not self.netz():
+            self.netz_weg = True
+            log(f"Aufarbeitung: kein Netz, {len(folgen)} fertige Notizen warten aufs Hochladen")
             return
         log(f"Aufarbeitung veröffentlichen: {len(folgen)} Notizen")
         if not self.seite_hochladen(folgen, "Aufarbeitung", frist):
@@ -1050,6 +1152,8 @@ def zeige_stand(betrieb):
           + (f", davon {wartend} noch im Eingang" if wartend else ""))
     print("Aufarbeitung nach Art: " + "; ".join(f"{art}: {e} erledigt, {o} offen"
                                                for art, (e, o) in betrieb.archiv_teile().items()))
+    liegen = sum(1 for f in folgen if f.get("versuche", 0) >= betrieb.einst["fehlversuche"])
+    print(f"Vorrat: {len(betrieb.offen('geladen', archiv=True))} Folgen geladen; liegen geblieben: {liegen}")
 
 
 def main():
@@ -1065,6 +1169,8 @@ def main():
                         help="nur ausgewertete Folgen veröffentlichen und posten, ohne Feeds und Direktnachricht")
     parser.add_argument("--neu-auswerten", metavar="AUSWAHL",
                         help="fertige Folgen noch einmal auswerten: alle, eine Quelle oder ein Teil des Namens")
+    parser.add_argument("--netzfehler-zuruecksetzen", action="store_true",
+                        help="nur Folgen, deren Laden am Netz scheiterte, wieder in die Reihe nehmen")
     args = parser.parse_args()
 
     konfiguration = lade_konfiguration()
@@ -1084,6 +1190,9 @@ def main():
         sys.exit(5)
 
     betrieb.stoppdatei.unlink(missing_ok=True)
+    if args.netzfehler_zuruecksetzen:
+        print(f"Wieder in der Reihe: {betrieb.netzfehler_zuruecksetzen()} Folgen")
+        return
     grenze = args.archiv_bis or str(betrieb.einst["archiv_bis"])
     if "T" in grenze:  # Datum mit Uhrzeit, so übergibt der Dirigent Grenzen, auch über Mitternacht
         bis = datetime.fromisoformat(grenze)
@@ -1143,6 +1252,8 @@ def main():
         if ausschalten:
             log("medienlabor wird heruntergefahren.")
             subprocess.run(["systemctl", "poweroff"], check=False)
+    if betrieb.tagesteil_ohne_netz:
+        sys.exit(KEIN_NETZ)
 
 
 if __name__ == "__main__":
